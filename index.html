@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="工地進度" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>工地立面施工進度色塊看板</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body {
+      background-color: #0b1120;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .floor-card { transition: transform 0.12s ease, box-shadow 0.12s ease; }
+    .floor-card:active { transform: scale(0.96); }
+    @keyframes pulseSync {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .syncing { animation: pulseSync 1.2s infinite; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col pb-24">
+
+  <!-- 頂部導覽列 -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-2.5">
+    <div class="max-w-6xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
+          <span class="text-base">🏗️</span>
+        </div>
+        <div class="truncate">
+          <h1 class="text-sm sm:text-base font-bold tracking-wide text-white truncate">工地立面進度看板</h1>
+          <div id="syncStatusBar" class="flex items-center gap-1.5 text-[11px] text-slate-400">
+            <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="syncText" class="truncate">本機離線模式（點擊右側設定雲端同步）</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="syncFromCloud()" id="btnRefresh" title="從 Google 試算表重新載入"
+          class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1">
+          <span>🔄</span><span class="hidden sm:inline">同步</span>
+        </button>
+        <button onclick="openCloudModal()" id="btnCloudConfig"
+          class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white flex items-center gap-1 shadow">
+          <span>☁️</span><span>雲端同步</span>
+        </button>
+        <button onclick="openMenuModal()"
+          class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200">
+          ⚙️
+        </button>
+      </div>
+    </div>
+
+    <!-- 多工地分頁列 -->
+    <div class="max-w-6xl mx-auto mt-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" id="siteTabsContainer">
+      <!-- 動態生成工地分頁 -->
+    </div>
+  </header>
+
+  <!-- 控制面板（視角與工項篩選） -->
+  <section class="bg-slate-900/70 border-b border-slate-800/80 px-3 py-2.5">
+    <div class="max-w-6xl mx-auto flex flex-col gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <!-- 視角切換 -->
+        <div class="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700">
+          <button onclick="setViewMode('single')" id="modeSingleBtn"
+            class="px-3 py-1 rounded-md text-xs font-bold bg-emerald-500 text-slate-950 transition">
+            🎯 單一工項立面
+          </button>
+          <button onclick="setViewMode('overview')" id="modeOverviewBtn"
+            class="px-3 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white transition">
+            🏢 全工項總覽熱力圖
+          </button>
+        </div>
+
+        <!-- 點擊模式切換（僅單一工項模式顯示） -->
+        <div id="tapActionBar" class="flex items-center gap-1.5">
+          <button onclick="toggleQuickTap()" id="btnQuickTap"
+            class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-400/50 bg-amber-500/15 text-amber-300 flex items-center gap-1">
+            <span>⚡</span><span id="quickTapLabel">點擊模式：開啟詳情抽屜</span>
+          </button>
+          <button onclick="openAddTaskModal()"
+            class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
+            ＋ 工項
+          </button>
+        </div>
+      </div>
+
+      <!-- 工項橫向快選列 -->
+      <div id="taskSelectorBar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        <!-- 動態生成工項按鈕 -->
+      </div>
+
+      <!-- 狀態圖例與統計 -->
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-0.5">
+        <div class="flex items-center gap-3">
+          <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#00FF00]"></i>已完工</span>
+          <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#FFD700]"></i>跳戶/部分</span>
+          <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#FF5252]"></i>缺料/待修</span>
+          <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-slate-800 border border-slate-600"></i>未施作</span>
+        </div>
+        <div id="siteStatsSummary" class="font-semibold text-emerald-400"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 主畫面：建築立面色塊剖面圖 -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-2 sm:px-4 py-4">
+    <div id="facadeGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <!-- 動態生成各棟立面大樓 -->
+    </div>
+  </main>
+
+  <!-- 樓層詳情與單手更新抽屜 Modal -->
+  <div id="floorModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[88vh] flex flex-col shadow-2xl">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 id="modalFloorTitle" class="text-base font-bold text-white">A棟 15F 施工進度</h3>
+          <p id="modalFloorSubtitle" class="text-xs text-slate-400 mt-0.5">點擊下方工項色塊可快速切換狀態並同步至試算表</p>
+        </div>
+        <button onclick="closeFloorModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center">✕</button>
+      </div>
+
+      <!-- 日期與備註快速設定 -->
+      <div class="px-4 py-2.5 bg-slate-800/50 border-b border-slate-800 flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-1.5">
+          <label class="text-xs text-slate-400">施工日期：</label>
+          <input type="text" id="modalDateInput" class="w-20 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-white text-center font-bold" />
+        </div>
+        <div class="flex-1 min-w-[140px] flex items-center gap-1.5">
+          <label class="text-xs text-slate-400 shrink-0">備註：</label>
+          <input type="text" id="modalNoteInput" placeholder="如：缺A2戶、補磚中" class="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-xs text-white" />
+        </div>
+      </div>
+
+      <div id="modalTaskList" class="p-4 overflow-y-auto grid grid-cols-2 gap-2">
+        <!-- 動態生成該樓層所有工項按鈕 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- 雲端同步設定 Modal -->
+  <div id="cloudModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-bold text-white flex items-center gap-2"><span>☁️</span><span>Google 試算表雙向同步設定</span></h3>
+        <button onclick="closeCloudModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-300 leading-relaxed mb-3">
+        貼上您的 <strong>Google Apps Script 網頁應用程式網址</strong>（以 <code class="text-emerald-400">/exec</code> 結尾），連線後所有工地分頁將自動載入，手機點擊修改也會即時寫回您的雲端試算表。
+      </p>
+      <label class="block text-xs font-semibold text-slate-400 mb-1">Apps Script 部署網址</label>
+      <input type="url" id="gasUrlInput" placeholder="https://script.google.com/macros/s/.../exec"
+        class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white mb-4 focus:outline-none focus:border-emerald-500" />
+      <div class="flex items-center justify-end gap-2">
+        <button onclick="disconnectCloud()" class="px-3 py-2 rounded-lg bg-slate-800 text-xs text-slate-300 hover:bg-slate-700">清除連線</button>
+        <button onclick="saveAndConnectCloud()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">儲存並立即同步</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增工項 Modal -->
+  <div id="addTaskModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl p-5 shadow-2xl">
+      <h3 class="text-base font-bold text-white mb-2">＋ 新增施工項目</h3>
+      <p class="text-xs text-slate-400 mb-3">將同步新增至目前工地分頁的所有棟別（優先取代「補」欄位）。</p>
+      <input type="text" id="newTaskNameInput" placeholder="輸入工項名稱（如：玄關大理石門檻）"
+        class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white mb-4" />
+      <div class="flex justify-end gap-2">
+        <button onclick="document.getElementById('addTaskModal').classList.add('hidden')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300">取消</button>
+        <button onclick="confirmAddTask()" class="px-4 py-1.5 rounded-lg bg-emerald-600 text-xs font-bold text-white">確認新增</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 系統管理與備份 Modal -->
+  <div id="menuModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">⚙️ 系統管理與離線備份</h3>
+        <button onclick="document.getElementById('menuModal').classList.add('hidden')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <button onclick="exportJsonBackup()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-left text-xs font-semibold text-slate-200 flex items-center justify-between">
+        <span>💾 下載全部工地 JSON 備份檔</span><span>→</span>
+      </button>
+      <label class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-left text-xs font-semibold text-slate-200 flex items-center justify-between cursor-pointer">
+        <span>📂 從 JSON 備份檔還原</span><span>→</span>
+        <input type="file" accept=".json" onchange="importJsonBackup(event)" class="hidden" />
+      </label>
+      <button onclick="addLocalSitePrompt()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-left text-xs font-semibold text-emerald-400 flex items-center justify-between">
+        <span>＋ 新增工地案場分頁</span><span>→</span>
+      </button>
+      <div class="pt-2 border-t border-slate-800 text-[11px] text-slate-500">
+        提示：在手機瀏覽器選單點選「安裝應用程式」或「加入主畫面」，即可作為全螢幕獨立 App 使用。
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部浮動提示 Toast -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2 rounded-full bg-slate-800 border border-slate-600 text-xs font-semibold text-white shadow-xl"></div>
+
+  <script>
+    // ==========================================
+    // 預設初始資料（含「櫻花中山之櫻」真實進度）
+    // ==========================================
+    const DEFAULT_TASKS = [
+      "外窗拆紙", "外窗施打", "外牆排煙罩", "室內窗拆紙", "落地窗拆紙",
+      "三合一門拆紙", "落地窗施打", "三合一門外施打", "三合一門內施打", "廁所窗施打",
+      "銅門施打", "浴室木門施打", "木門腳施打", "浴缸", "馬桶施打",
+      "臉盆下崁施打", "室內排煙罩", "淋浴門檻"
+    ];
+
+    const DEFAULT_FLOORS = ["1", "隔層", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "R"];
+
+    const INITIAL_SITES = [
+      {
+        name: "櫻花中山之櫻",
+        buildings: ["A棟", "B棟", "C棟"],
+        floors: DEFAULT_FLOORS,
+        tasks: DEFAULT_TASKS,
+        data: {
+          "A棟": {
+            "銅門施打": {
+              "11": { status: "done", date: "12/5" },
+              "12": { status: "done", date: "12/5" },
+              "13": { status: "done", date: "12/5" },
+              "14": { status: "done", date: "12/5" },
+              "15": { status: "done", date: "12/5" }
+            },
+            "木門腳施打": {
+              "11": { status: "done", date: "12/5" },
+              "12": { status: "done", date: "12/5" },
+              "13": { status: "done", date: "12/5" },
+              "14": { status: "done", date: "12/5" },
+              "15": { status: "done", date: "12/5" }
+            },
+            "淋浴門檻": {
+              "11": { status: "done", date: "12/5" },
+              "12": { status: "done", date: "12/5" },
+              "13": { status: "done", date: "12/5" },
+              "14": { status: "done", date: "12/5" },
+              "15": { status: "done", date: "12/5" }
+            }
+          },
+          "B棟": {
+            "外窗拆紙": { "2": { status: "done", date: "6/17" } },
+            "落地窗拆紙": { "2": { status: "done", date: "6/17" } },
+            "銅門施打": { "3": { status: "done", date: "6/17" } }
+          },
+          "C棟": {}
+        }
+      }
+    ];
+
+    // ==========================================
+    // 狀態管理
+    // ==========================================
+    let sites = JSON.parse(localStorage.getItem('facade_sites_v2') || 'null') || INITIAL_SITES;
+    let activeSiteIdx = 0;
+    let viewMode = 'single'; // 'single' | 'overview'
+    let selectedTask = '銅門施打';
+    let quickTapMode = false; // false: 開啟抽屜 | true: 單點直接循環切換狀態
+    let gasUrl = localStorage.getItem('facade_gas_url') || '';
+    let activeFloorContext = null; // { bldg, floor }
+
+    function getTodayMD() {
+      const d = new Date();
+      return `${d.getMonth() + 1}/${d.getDate()}`;
+    }
+
+    function saveLocal() {
+      localStorage.setItem('facade_sites_v2', JSON.stringify(sites));
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function updateSyncUI(state, text) {
+      const dot = document.getElementById('syncDot');
+      const txt = document.getElementById('syncText');
+      dot.className = 'w-2 h-2 rounded-full ' + (
+        state === 'connected' ? 'bg-[#00FF00]' :
+        state === 'syncing' ? 'bg-sky-400 syncing' :
+        state === 'error' ? 'bg-red-500' : 'bg-amber-400'
+      );
+      txt.textContent = text;
+    }
+
+    // ==========================================
+    // 雲端雙向同步 (Google Apps Script)
+    // ==========================================
+    async function syncFromCloud() {
+      if (!gasUrl) {
+        openCloudModal();
+        return;
+      }
+      updateSyncUI('syncing', '正在從 Google 試算表同步最新進度...');
+      try {
+        const res = await fetch(`${gasUrl}?action=getAll`);
+        const json = await res.json();
+        if (json.status === 'ok' && Array.isArray(json.sites) && json.sites.length > 0) {
+          const prevName = sites[activeSiteIdx]?.name;
+          sites = json.sites;
+          const foundIdx = sites.findIndex(s => s.name === prevName);
+          activeSiteIdx = foundIdx >= 0 ? foundIdx : 0;
+          if (!sites[activeSiteIdx].tasks.includes(selectedTask)) {
+            selectedTask = sites[activeSiteIdx].tasks[0] || '銅門施打';
+          }
+          saveLocal();
+          renderAll();
+          const now = new Date();
+          const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+          updateSyncUI('connected', `已連線 Google 試算表（上次同步 ${timeStr}）`);
+          showToast('✅ 已同步最新雲端進度');
+        } else {
+          updateSyncUI('error', '雲端試算表未讀取到有效分頁');
+          showToast('⚠️ 未讀取到有效工地分頁');
+        }
+      } catch (err) {
+        console.error(err);
+        updateSyncUI('error', '連線失敗，請檢查網址或權限設定');
+        showToast('❌ 同步失敗，目前顯示本機快取');
+      }
+    }
+
+    async function pushCellToCloud(siteName, building, task, floor, status, date, note) {
+      if (!gasUrl) return;
+      updateSyncUI('syncing', `寫入中：${building} ${floor}F ${task}...`);
+      try {
+        await fetch(gasUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'updateCell',
+            siteName, building, task, floor, status, date, note
+          })
+        });
+        const now = new Date();
+        const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+        updateSyncUI('connected', `已同步寫回 Google 試算表（${timeStr}）`);
+      } catch (err) {
+        updateSyncUI('error', '寫回雲端失敗，已暫存於手機');
+      }
+    }
+
+    // ==========================================
+    // 畫面渲染邏輯
+    // ==========================================
+    function renderAll() {
+      renderSiteTabs();
+      renderTaskSelector();
+      renderFacade();
+    }
+
+    function renderSiteTabs() {
+      const container = document.getElementById('siteTabsContainer');
+      container.innerHTML = sites.map((site, idx) => {
+        const isActive = idx === activeSiteIdx;
+        const pct = calcSiteCompletion(site);
+        return `
+          <button onclick="switchSite(${idx})"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition flex items-center gap-1.5 border ${
+              isActive
+                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 shadow-sm'
+                : 'bg-slate-800/80 border-slate-700/80 text-slate-400 hover:text-slate-200'
+            }">
+            <span>${site.name}</span>
+            <span class="px-1.5 py-0.2 rounded text-[10px] ${isActive ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'}">${pct}%</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function calcSiteCompletion(site) {
+      let total = 0, done = 0;
+      site.buildings.forEach(b => {
+        site.tasks.forEach(t => {
+          site.floors.forEach(f => {
+            total++;
+            const rec = site.data?.[b]?.[t]?.[f];
+            if (rec && rec.status === 'done') done++;
+          });
+        });
+      });
+      return total === 0 ? 0 : Math.round((done / total) * 100);
+    }
+
+    function renderTaskSelector() {
+      const site = sites[activeSiteIdx];
+      const bar = document.getElementById('taskSelectorBar');
+      if (viewMode === 'overview') {
+        bar.classList.add('hidden');
+        document.getElementById('tapActionBar').classList.add('hidden');
+        return;
+      }
+      bar.classList.remove('hidden');
+      document.getElementById('tapActionBar').classList.remove('hidden');
+
+      bar.innerHTML = site.tasks.map(t => {
+        const active = t === selectedTask;
+        return `
+          <button onclick="selectTask('${t}')"
+            class="px-2.5 py-1 rounded-full text-xs whitespace-nowrap border transition ${
+              active
+                ? 'bg-sky-500 border-sky-400 text-slate-950 font-bold shadow'
+                : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+            }">
+            ${t}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderFacade() {
+      const site = sites[activeSiteIdx];
+      const grid = document.getElementById('facadeGrid');
+      const reversedFloors = [...site.floors].reverse(); // 由上往下：R -> 15 -> ... -> 1
+
+      let totalCells = 0, doneCells = 0;
+
+      grid.innerHTML = site.buildings.map(bldg => {
+        const floorRowsHtml = reversedFloors.map(floor => {
+          if (viewMode === 'single') {
+            const rec = site.data?.[bldg]?.[selectedTask]?.[floor] || { status: 'none', date: '' };
+            totalCells++;
+            if (rec.status === 'done') doneCells++;
+
+            let cardStyle = 'bg-slate-800/90 border-slate-700 text-slate-300';
+            let badgeText = '未施作';
+            let badgeStyle = 'text-slate-500';
+
+            if (rec.status === 'done') {
+              cardStyle = 'bg-[#00FF00] border-emerald-300 text-slate-950 font-extrabold shadow-sm';
+              badgeText = rec.date || '已完工';
+              badgeStyle = 'text-slate-950 font-extrabold';
+            } else if (rec.status === 'partial') {
+              cardStyle = 'bg-[#FFD700] border-amber-200 text-slate-950 font-extrabold';
+              badgeText = rec.date || '部分完工';
+              badgeStyle = 'text-slate-950 font-bold';
+            } else if (rec.status === 'issue') {
+              cardStyle = 'bg-[#FF5252] border-red-300 text-white font-bold';
+              badgeText = rec.date || '缺料/待修';
+              badgeStyle = 'text-white font-bold';
+            }
+
+            return `
+              <button onclick="handleFloorClick('${bldg}', '${floor}')"
+                class="floor-card w-full px-3 py-2 rounded-lg border flex items-center justify-between text-xs ${cardStyle}">
+                <span class="w-10 text-left font-mono font-bold">${floor}${/^\d+$/.test(floor) ? 'F' : ''}</span>
+                <span class="truncate text-right ${badgeStyle}">${badgeText}</span>
+              </button>
+            `;
+          } else {
+            // 全工項總覽熱力圖
+            let fDone = 0, fIssue = 0;
+            const miniBlocks = site.tasks.map(t => {
+              const st = site.data?.[bldg]?.[t]?.[floor]?.status || 'none';
+              if (st === 'done') { fDone++; return '<span class="h-2 flex-1 rounded-[1px] bg-[#00FF00]"></span>'; }
+              if (st === 'partial') { return '<span class="h-2 flex-1 rounded-[1px] bg-[#FFD700]"></span>'; }
+              if (st === 'issue') { fIssue++; return '<span class="h-2 flex-1 rounded-[1px] bg-[#FF5252]"></span>'; }
+              return '<span class="h-2 flex-1 rounded-[1px] bg-slate-700"></span>';
+            }).join('');
+
+            totalCells += site.tasks.length;
+            doneCells += fDone;
+
+            return `
+              <button onclick="openFloorModal('${bldg}', '${floor}')"
+                class="floor-card w-full px-3 py-2 rounded-lg border border-slate-700/90 bg-slate-800/90 hover:bg-slate-800 flex flex-col gap-1.5">
+                <div class="w-full flex items-center justify-between text-xs">
+                  <span class="font-mono font-bold text-white">${floor}${/^\d+$/.test(floor) ? 'F' : ''}</span>
+                  <span class="text-[11px] font-semibold ${fDone === site.tasks.length ? 'text-[#00FF00]' : 'text-slate-300'}">
+                    ${fDone}/${site.tasks.length} 項 ${fIssue > 0 ? `<span class="text-[#FF5252]">(⚠️${fIssue})</span>` : ''}
+                  </span>
+                </div>
+                <div class="w-full flex items-center gap-[2px]">${miniBlocks}</div>
+              </button>
+            `;
+          }
+        }).join('');
+
+        return `
+          <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex flex-col shadow-lg">
+            <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-800">
+              <div class="flex items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-sm font-extrabold text-white">${bldg}</span>
+                <span class="text-xs text-slate-400">${viewMode === 'single' ? selectedTask : '全工項進度'}</span>
+              </div>
+              <span class="text-[11px] text-slate-500">頂層 ↑</span>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              ${floorRowsHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const pct = totalCells === 0 ? 0 : Math.round((doneCells / totalCells) * 100);
+      document.getElementById('siteStatsSummary').textContent =
+        viewMode === 'single'
+          ? `【${selectedTask}】全案完成 ${doneCells}/${totalCells} 層 (${pct}%)`
+          : `全案總進度 ${doneCells}/${totalCells} 項 (${pct}%)`;
+    }
+
+    // ==========================================
+    // 互動操作事件
+    // ==========================================
+    function switchSite(idx) {
+      activeSiteIdx = idx;
+      if (!sites[activeSiteIdx].tasks.includes(selectedTask)) {
+        selectedTask = sites[activeSiteIdx].tasks[0] || '銅門施打';
+      }
+      renderAll();
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      const singleBtn = document.getElementById('modeSingleBtn');
+      const overBtn = document.getElementById('modeOverviewBtn');
+      if (mode === 'single') {
+        singleBtn.className = 'px-3 py-1 rounded-md text-xs font-bold bg-emerald-500 text-slate-950 transition';
+        overBtn.className = 'px-3 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white transition';
+      } else {
+        overBtn.className = 'px-3 py-1 rounded-md text-xs font-bold bg-emerald-500 text-slate-950 transition';
+        singleBtn.className = 'px-3 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white transition';
+      }
+      renderAll();
+    }
+
+    function selectTask(task) {
+      selectedTask = task;
+      renderAll();
+    }
+
+    function toggleQuickTap() {
+      quickTapMode = !quickTapMode;
+      const btn = document.getElementById('btnQuickTap');
+      const lbl = document.getElementById('quickTapLabel');
+      if (quickTapMode) {
+        btn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold border border-[#00FF00] bg-[#00FF00]/20 text-[#00FF00] flex items-center gap-1';
+        lbl.textContent = '點擊模式：單點直接蓋章完工';
+      } else {
+        btn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-400/50 bg-amber-500/15 text-amber-300 flex items-center gap-1';
+        lbl.textContent = '點擊模式：開啟詳情抽屜';
+      }
+    }
+
+    function handleFloorClick(bldg, floor) {
+      if (!quickTapMode) {
+        openFloorModal(bldg, floor);
+        return;
+      }
+      const site = sites[activeSiteIdx];
+      site.data[bldg] = site.data[bldg] || {};
+      site.data[bldg][selectedTask] = site.data[bldg][selectedTask] || {};
+      const cur = site.data[bldg][selectedTask][floor]?.status || 'none';
+
+      // 狀態循環：none -> done -> partial -> issue -> none
+      const order = ['none', 'done', 'partial', 'issue'];
+      const nextStatus = order[(order.indexOf(cur) + 1) % order.length];
+      const today = getTodayMD();
+
+      if (nextStatus === 'none') {
+        delete site.data[bldg][selectedTask][floor];
+      } else {
+        site.data[bldg][selectedTask][floor] = { status: nextStatus, date: today };
+      }
+      saveLocal();
+      renderAll();
+      pushCellToCloud(site.name, bldg, selectedTask, floor, nextStatus, nextStatus === 'none' ? '' : today, '');
+    }
+
+    function openFloorModal(bldg, floor) {
+      activeFloorContext = { bldg, floor };
+      const site = sites[activeSiteIdx];
+      document.getElementById('modalFloorTitle').textContent = `${site.name} — ${bldg} ${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
+      document.getElementById('modalDateInput').value = getTodayMD();
+      document.getElementById('modalNoteInput').value = '';
+      renderFloorModalTasks();
+      document.getElementById('floorModal').classList.remove('hidden');
+    }
+
+    function closeFloorModal() {
+      document.getElementById('floorModal').classList.add('hidden');
+      activeFloorContext = null;
+    }
+
+    function renderFloorModalTasks() {
+      if (!activeFloorContext) return;
+      const { bldg, floor } = activeFloorContext;
+      const site = sites[activeSiteIdx];
+      const container = document.getElementById('modalTaskList');
+
+      container.innerHTML = site.tasks.map(task => {
+        const rec = site.data?.[bldg]?.[task]?.[floor] || { status: 'none', date: '' };
+        let style = 'bg-slate-800 border-slate-700 text-slate-300';
+        let sub = '點擊標記完工';
+        if (rec.status === 'done') {
+          style = 'bg-[#00FF00] border-emerald-300 text-slate-950 font-bold';
+          sub = rec.date || '已完工';
+        } else if (rec.status === 'partial') {
+          style = 'bg-[#FFD700] border-amber-200 text-slate-950 font-bold';
+          sub = rec.date || '部分完工';
+        } else if (rec.status === 'issue') {
+          style = 'bg-[#FF5252] border-red-300 text-white font-bold';
+          sub = rec.date || '缺料/待修';
+        }
+
+        return `
+          <button onclick="cycleModalTask('${task}')"
+            class="p-2.5 rounded-xl border text-left transition flex flex-col justify-between ${style}">
+            <span class="text-xs leading-tight">${task}</span>
+            <span class="text-[11px] opacity-85 mt-1">${sub}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function cycleModalTask(task) {
+      if (!activeFloorContext) return;
+      const { bldg, floor } = activeFloorContext;
+      const site = sites[activeSiteIdx];
+      site.data[bldg] = site.data[bldg] || {};
+      site.data[bldg][task] = site.data[bldg][task] || {};
+
+      const cur = site.data[bldg][task][floor]?.status || 'none';
+      const order = ['none', 'done', 'partial', 'issue'];
+      const nextStatus = order[(order.indexOf(cur) + 1) % order.length];
+      const dateVal = document.getElementById('modalDateInput').value.trim() || getTodayMD();
+      const noteVal = document.getElementById('modalNoteInput').value.trim();
+      const fullLabel = noteVal ? `${dateVal}(${noteVal})` : dateVal;
+
+      if (nextStatus === 'none') {
+        delete site.data[bldg][task][floor];
+      } else {
+        site.data[bldg][task][floor] = { status: nextStatus, date: fullLabel };
+      }
+
+      saveLocal();
+      renderFloorModalTasks();
+      renderAll();
+      pushCellToCloud(site.name, bldg, task, floor, nextStatus, nextStatus === 'none' ? '' : dateVal, nextStatus === 'none' ? '' : noteVal);
+    }
+
+    // 雲端設定 Modal
+    function openCloudModal() {
+      document.getElementById('gasUrlInput').value = gasUrl;
+      document.getElementById('cloudModal').classList.remove('hidden');
+    }
+    function closeCloudModal() {
+      document.getElementById('cloudModal').classList.add('hidden');
+    }
+    function saveAndConnectCloud() {
+      const val = document.getElementById('gasUrlInput').value.trim();
+      if (!val.startsWith('https://script.google.com/')) {
+        showToast('⚠️ 請輸入正確的 Google Apps Script 網址');
+        return;
+      }
+      gasUrl = val;
+      localStorage.setItem('facade_gas_url', gasUrl);
+      closeCloudModal();
+      syncFromCloud();
+    }
+    function disconnectCloud() {
+      gasUrl = '';
+      localStorage.removeItem('facade_gas_url');
+      updateSyncUI('offline', '已中斷雲端連線（目前為本機模式）');
+      closeCloudModal();
+    }
+
+    // 新增工項
+    function openAddTaskModal() {
+      document.getElementById('newTaskNameInput').value = '';
+      document.getElementById('addTaskModal').classList.remove('hidden');
+    }
+    async function confirmAddTask() {
+      const name = document.getElementById('newTaskNameInput').value.trim();
+      if (!name) return;
+      const site = sites[activeSiteIdx];
+      if (!site.tasks.includes(name)) {
+        site.tasks.push(name);
+        saveLocal();
+        renderAll();
+      }
+      document.getElementById('addTaskModal').classList.add('hidden');
+      showToast(`✅ 已新增工項：${name}`);
+
+      if (gasUrl) {
+        await fetch(gasUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'addTask', siteName: site.name, taskName: name })
+        });
+      }
+    }
+
+    // 系統管理
+    function openMenuModal() {
+      document.getElementById('menuModal').classList.remove('hidden');
+    }
+    function exportJsonBackup() {
+      const blob = new Blob([JSON.stringify(sites, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `工地進度備份_${getTodayMD().replace('/', '-')}.json`;
+      a.click();
+    }
+    function importJsonBackup(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            sites = parsed;
+            activeSiteIdx = 0;
+            saveLocal();
+            renderAll();
+            document.getElementById('menuModal').classList.add('hidden');
+            showToast('✅ 已還原備份資料');
+          }
+        } catch (err) {
+          showToast('❌ 備份檔格式錯誤');
+        }
+      };
+      reader.readAsText(file);
+    }
+    function addLocalSitePrompt() {
+      const name = prompt('請輸入新工地名稱（建議與試算表分頁名稱一致）：');
+      if (!name || !name.trim()) return;
+      sites.push({
+        name: name.trim(),
+        buildings: ['A棟', 'B棟'],
+        floors: DEFAULT_FLOORS,
+        tasks: [...DEFAULT_TASKS],
+        data: { 'A棟': {}, 'B棟': {} }
+      });
+      activeSiteIdx = sites.length - 1;
+      saveLocal();
+      renderAll();
+      document.getElementById('menuModal').classList.add('hidden');
+      showToast(`✅ 已新增工地：${name.trim()}`);
+    }
+
+    // ==========================================
+    // 初始化與 PWA Service Worker 註冊
+    // ==========================================
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    renderAll();
+    if (gasUrl) {
+      syncFromCloud();
+    }
+  </script>
+</body>
+</html>
