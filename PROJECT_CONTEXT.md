@@ -1,0 +1,280 @@
+# site-tracker 專案架構與開發規範（PROJECT_CONTEXT）
+
+> [!CAUTION]
+> **最高開發原則（硬性規範）**
+> **未經我確認，不得修改既有的 Apps Script API 網址與試算表欄位索引順序。**
+> - 不得變更 `localStorage` 中 `facade_gas_url` 的讀取/儲存邏輯，亦不得擅自改寫或覆蓋既有的 Google Apps Script 部署網址（`/exec`）。
+> - 不得更動 Google 試算表對應的欄位索引順序、預設工項順序（`DEFAULT_TASKS`）、預設樓層順序（`DEFAULT_FLOORS`）以及既有 API 請求/回應欄位名稱。
+
+---
+
+## 1. 專案目錄與檔案總覽
+
+目前 `site-tracker` 是一個**純前端單頁式 PWA（Progressive Web App）**，無建置工具（無 bundler），直接以原生 HTML / Vanilla JS 搭配 Tailwind CSS CDN 運作：
+
+| 檔案 | 大小 / 行數 | 用途說明 |
+| :--- | :--- | :--- |
+| `index.html` | 782 行（~36.9 KB） | 主程式入口，包含完整 UI 結構、內嵌樣式、Tailwind CDN、所有狀態管理、立面渲染、互動 Modal 與 Google Apps Script 雙向同步邏輯 |
+| `manifest.json` | 18 行 | PWA 應用程式設定檔（名稱、獨立全螢幕模式、直向鎖定、主題色與圖示） |
+| `sw.js` | 31 行 | PWA Service Worker，負責靜態資源預快取與 Network-First 離線降級機制 |
+| `icon.svg` | 19 行 | 512×512 向量應用程式圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
+
+---
+
+## 2. 前端立面格子畫面結構
+
+整體採深色高對比工地介面（背景 `#0b1120`、文字 `#f8fafc`、`pb-24`），由上至下分為四大區塊與四個彈窗（Modal）：
+
+### 2.1 頂部固定導覽列（`<header>`，`sticky top-0 z-30`）
+1. **品牌與同步狀態列（`#syncStatusBar`）**
+   - 標題：`工地立面進度看板`
+   - 狀態燈號（`#syncDot`）與文字（`#syncText`），透過 `updateSyncUI(state, text)` 控制四種狀態：
+     - `connected`：`#00FF00` 亮綠點（已連線並顯示最後同步時間 `HH:mm`）
+     - `syncing`：`bg-sky-400` 搭配 `.syncing` 呼吸動畫（同步或寫入中）
+     - `error`：`bg-red-500` 紅點（同步/寫回失敗）
+     - `offline`（預設）：`bg-amber-400` 琥珀點（本機離線模式）
+2. **右側操作按鈕**
+   - `🔄 同步`（`#btnRefresh` → `syncFromCloud()`）
+   - `☁️ 雲端同步`（`#btnCloudConfig` → `openCloudModal()`）
+   - `⚙️`（系統管理與離線備份 → `openMenuModal()`）
+3. **多工地分頁列（`#siteTabsContainer`）**
+   - 橫向可捲動（`overflow-x-auto no-scrollbar`）的案場分頁按鈕列（詳見第 3 節）。
+
+### 2.2 控制面板（`<section>`）
+1. **視角切換（`viewMode`）**
+   - `🎯 單一工項立面`（`viewMode = 'single'`，`#modeSingleBtn`）：顯示各棟各樓層在「單一選定工項」的色塊與日期。
+   - `🏢 全工項總覽熱力圖`（`viewMode = 'overview'`，`#modeOverviewBtn`）：顯示各棟各樓層所有工項的完成比例與微型色塊列。
+2. **點擊模式與新增工項列（`#tapActionBar`，僅在 `single` 模式顯示）**
+   - `⚡ 點擊模式`（`#btnQuickTap` → `toggleQuickTap()`）：
+     - `quickTapMode = false`（預設）：`點擊模式：開啟詳情抽屜`（點擊樓層開啟 `#floorModal`）。
+     - `quickTapMode = true`：`點擊模式：單點直接蓋章完工`（單點樓層直接循環切換狀態並立即寫回雲端）。
+   - `＋ 工項`按鈕：開啟 `#addTaskModal` 新增施工項目。
+3. **工項橫向快選列（`#taskSelectorBar`，僅在 `single` 模式顯示）**
+   - 依 `sites[activeSiteIdx].tasks` 動態產生膠囊按鈕，點擊呼叫 `selectTask(task)` 切換 `selectedTask`。
+4. **狀態圖例與統計摘要（`#siteStatsSummary`）**
+   - 顯示四種進度色塊圖例，以及右側動態統計：
+     - `single` 模式：`【${selectedTask}】全案完成 ${doneCells}/${totalCells} 層 (${pct}%)`
+     - `overview` 模式：`全案總進度 ${doneCells}/${totalCells} 項 (${pct}%)`
+
+### 2.3 主畫面：建築立面色塊剖面圖（`<main>` → `#facadeGrid`）
+- **響應式格線**：`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4`，每棟建築（`site.buildings`）為一張獨立卡片。
+- **單棟卡片結構**：
+  - 頂部標題列：棟別標籤（如 `A棟`）、當前工項名稱（或 `全工項進度`）、右側固定標示 `頂層 ↑`。
+  - 樓層垂直排列：`flex flex-col gap-1.5`。
+  - **樓層渲染順序**：取 `[...site.floors].reverse()`，**由上往下呈現**（`R` → `15` → ... → `2` → `隔層` → `1`）。
+  - **樓層文字格式化**：純數字樓層（`/^\d+$/`）自動補 `F`（例如 `15` → `15F`），非純數字（如 `隔層`、`R`）原樣顯示。
+- **兩種視角的樓層格子（`.floor-card`）內容**：
+  1. **單一工項模式（`single`）**：
+     - 單列橫向按鈕：左側顯示樓層（`w-10 font-mono font-bold`），右側顯示 `rec.date`（無日期則顯示預設狀態文字）。
+     - 點擊觸發 `handleFloorClick(bldg, floor)`。
+  2. **全工項總覽熱力圖模式（`overview`）**：
+     - 雙列按鈕：上方為樓層與 `${fDone}/${site.tasks.length} 項`（若有異常加註 `(⚠️${fIssue})`）；下方為一排 `flex-1 h-2 rounded-[1px]` 微型色塊（`miniBlocks`），依 `site.tasks` 順序對應各工項狀態。
+     - 點擊直接觸發 `openFloorModal(bldg, floor)`。
+
+### 2.4 狀態色塊定義與狀態循環順序
+所有狀態統一使用以下四種代碼與配色：
+
+| 狀態值 (`status`) | 中文意義 | 卡片背景色 / 邊框 / 文字 | 狀態循環順序（點擊切換） |
+| :--- | :--- | :--- | :--- |
+| `'none'`（或未建立該 key） | 未施作 | `bg-slate-800/90` / `border-slate-700` / `text-slate-300` | 1. `none` → `done` |
+| `'done'` | 已完工 | `bg-[#00FF00]` / `border-emerald-300` / `text-slate-950` | 2. `done` → `partial` |
+| `'partial'` | 跳戶/部分 | `bg-[#FFD700]` / `border-amber-200` / `text-slate-950` | 3. `partial` → `issue` |
+| `'issue'` | 缺料/待修 | `bg-[#FF5252]` / `border-red-300` / `text-white` | 4. `issue` → `none`（刪除該樓層 key） |
+
+### 2.5 彈窗（Modals）與提示元件
+- **`#floorModal`（樓層詳情與單手更新抽屜）**：
+  - 手機版貼底抽屜（`items-end rounded-t-2xl`），桌機版置中彈窗（`sm:items-center sm:rounded-2xl max-h-[88vh]`）。
+  - 內含施工日期輸入框（`#modalDateInput`，預設為今日 `M/D`）與備註輸入框（`#modalNoteInput`）。
+  - 下方 `#modalTaskList` 為 2 欄格線（`grid-cols-2 gap-2`），列出該樓層全部 `site.tasks`，點擊單一工項呼叫 `cycleModalTask(task)` 循環狀態、更新本機並寫回雲端。
+- **`#cloudModal`（雲端同步設定）**：輸入與儲存 `gasUrl`（驗證開頭須為 `https://script.google.com/`），提供「清除連線」與「儲存並立即同步」。
+- **`#addTaskModal`（新增工項）**：新增工項名稱至當前案場 `site.tasks` 並呼叫雲端 `addTask`（優先取代試算表「補」欄位）。
+- **`#menuModal`（系統管理與離線備份）**：匯出全部案場 JSON 備份（`工地進度備份_M-D.json`）、匯入 JSON 還原、本機新增工地案場分頁。
+- **`#toast`**：底部浮動訊息提示，顯示 2.6 秒後自動隱藏。
+
+---
+
+## 3. 案場分頁切換方式
+
+### 3.1 狀態變數
+- `sites`：所有案場資料陣列。啟動時優先讀取 `localStorage.getItem('facade_sites_v2')`，若無則使用內建的 `INITIAL_SITES`（預設含 `櫻花中山之櫻`）。
+- `activeSiteIdx`：目前啟用的案場陣列索引，預設為 `0`。
+- `selectedTask`：目前選中的工項名稱，預設為 `'銅門施打'`。
+
+### 3.2 分頁渲染與完成率計算
+- `renderSiteTabs()` 走訪 `sites`，為每個案場產生按鈕並綁定 `onclick="switchSite(${idx})"`。
+- 每個分頁標籤上同時顯示案場名稱與全案完成率百分比 `calcSiteCompletion(site)`：
+  - 分母：`buildings.length × tasks.length × floors.length`
+  - 分子：`status === 'done'` 的格數
+  - 計算：`total === 0 ? 0 : Math.round((done / total) * 100)`
+- 啟用分頁樣式：`bg-emerald-500/20 border-emerald-400 text-emerald-300`，徽章為 `bg-emerald-500 text-slate-950`。
+
+### 3.3 切換與同步時的分頁保持機制
+- **手動切換（`switchSite(idx)`）**：
+  1. 更新 `activeSiteIdx = idx`。
+  2. 檢查新案場的 `tasks` 是否包含目前的 `selectedTask`；若不包含，則自動回退為 `sites[activeSiteIdx].tasks[0] || '銅門施打'`。
+  3. 呼叫 `renderAll()` 重新渲染分頁列、工項快選列與立面格線。
+- **雲端同步後保持分頁（`syncFromCloud()`）**：
+  1. 同步前先記住 `prevName = sites[activeSiteIdx]?.name`。
+  2. 以雲端回傳的 `json.sites` 覆蓋 `sites`。
+  3. 以名稱比對找回原本案場索引（`sites.findIndex(s => s.name === prevName)`），若不存在則切回 `0`。
+  4. 同樣檢查並回退 `selectedTask` 後重繪。
+- **本機新增案場（`addLocalSitePrompt()`）**：
+  - 透過 `prompt()` 輸入新工地名稱（提示需與試算表分頁名稱一致），以預設 `buildings: ['A棟', 'B棟']`、`floors: DEFAULT_FLOORS`、`tasks: [...DEFAULT_TASKS]` 建立新物件並自動切換至該分頁。
+  - **注意**：目前 `addLocalSitePrompt()` 僅寫入本機 `localStorage`，**不會**發送請求建立遠端試算表分頁。
+
+---
+
+## 4. PWA 快取機制與離線資料保存
+
+### 4.1 Web App Manifest（`manifest.json`）與 iOS Meta
+- 顯示模式：`display: "standalone"`，起始頁 `./index.html`，螢幕方向 `portrait-primary`。
+- 主題色 / 背景色：`#0f172a`。
+- 圖示：`icon.svg`（`sizes: "any"`, `type: "image/svg+xml"`, `purpose: "any maskable"`）。
+- `index.html` 同時配置 `apple-mobile-web-app-capable`、`apple-mobile-web-app-status-bar-style="black-translucent"` 與 `apple-touch-icon` 以支援 iOS 加入主畫面。
+
+### 4.2 Service Worker 快取策略（`sw.js`）
+- **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v1'`。
+- **預快取清單（`ASSETS`）**：`['./', './index.html', './manifest.json', './icon.svg']`。
+- **生命週期**：
+  - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
+  - `activate`：刪除所有名稱不等於 `CACHE_NAME` 的舊快取，並呼叫 `self.clients.claim()` 立即控制已開啟頁面。
+- **攔截策略（`fetch` — Network-First + Cache Fallback）**：
+  1. **非 `GET` 請求直接放行**（例如對 Apps Script 的 `POST` 寫入）。
+  2. **包含 `script.google.com` 的請求直接放行不快取**，確保雲端試算表同步永遠取得最新資料。
+  3. 其餘 `GET` 請求優先走網路 `fetch(event.request)`；當離線或網路異常時（`.catch`），改由 `caches.match(event.request)` 回傳離線快取。
+- **已知離線限制**：Tailwind CSS 目前透過 `https://cdn.tailwindcss.com` 外部 CDN 載入且未列入 `ASSETS` 預快取；若在完全無網路且瀏覽器無 HTTP 快取的狀態下開啟，樣式可能會失效。
+
+### 4.3 本機資料持久化（`localStorage`）
+| Key | 儲存內容 | 更新時機 |
+| :--- | :--- | :--- |
+| `facade_sites_v2` | 完整 `sites` 陣列的 JSON 字串 | 每次點擊更新格位、新增工項、新增案場、JSON 匯入、雲端同步成功時 |
+| `facade_gas_url` | Google Apps Script Web App 網址（`/exec`） | 雲端設定 Modal 儲存或清除連線時 |
+
+---
+
+## 5. 串接 Google Sheets（Apps Script API）雙向同步資料格式
+
+> [!IMPORTANT]
+> **再次重申：未經我確認，不得修改既有的 Apps Script API 網址與試算表欄位索引順序。**
+> 後端 Google Apps Script 程式碼部署於雲端試算表端（不在此資料夾內），前端所有讀寫皆嚴格依循下方協定。
+
+### 5.1 連線與初始化規則
+- 網址由使用者於 `#cloudModal` 輸入並存於 `localStorage['facade_gas_url']`（前端僅驗證 `val.startsWith('https://script.google.com/')`）。
+- 頁面載入完成後，若 `gasUrl` 有值，自動呼叫 `syncFromCloud()` 進行一次全量拉取。
+
+### 5.2 前端案場資料結構（`Site` Schema）
+```json
+{
+  "name": "櫻花中山之櫻",
+  "buildings": ["A棟", "B棟", "C棟"],
+  "floors": ["1", "隔層", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "R"],
+  "tasks": [
+    "外窗拆紙", "外窗施打", "外牆排煙罩", "室內窗拆紙", "落地窗拆紙",
+    "三合一門拆紙", "落地窗施打", "三合一門外施打", "三合一門內施打", "廁所窗施打",
+    "銅門施打", "浴室木門施打", "木門腳施打", "浴缸", "馬桶施打",
+    "臉盆下崁施打", "室內排煙罩", "淋浴門檻"
+  ],
+  "data": {
+    "A棟": {
+      "銅門施打": {
+        "11": { "status": "done", "date": "12/5" },
+        "12": { "status": "partial", "date": "12/5(缺A2戶)" }
+      }
+    }
+  }
+}
+```
+- **固定預設順序（對應試算表結構，未經確認禁止變動）**：
+  - `DEFAULT_FLOORS`（17 層，由低至高儲存，畫面反轉顯示）：
+    `["1", "隔層", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "R"]`
+  - `DEFAULT_TASKS`（18 項，嚴格順序）：
+    1. `外窗拆紙`  2. `外窗施打`  3. `外牆排煙罩`  4. `室內窗拆紙`  5. `落地窗拆紙`  6. `三合一門拆紙`
+    7. `落地窗施打`  8. `三合一門外施打`  9. `三合一門內施打`  10. `廁所窗施打`  11. `銅門施打`  12. `浴室木門施打`
+    13. `木門腳施打`  14. `浴缸`  15. `馬桶施打`  16. `臉盆下崁施打`  17. `室內排煙罩`  18. `淋浴門檻`
+- **未施作格位表示法**：當狀態切回 `'none'` 時，前端直接 `delete site.data[bldg][task][floor]`。
+
+### 5.3 雲端讀取 API（Google Sheets → 前端）
+- **函式**：`syncFromCloud()`
+- **請求**：`GET ${gasUrl}?action=getAll`
+- **預期回傳 JSON 格式**：
+  ```json
+  {
+    "status": "ok",
+    "sites": [
+      {
+        "name": "工地分頁名稱",
+        "buildings": ["A棟", "B棟", "C棟"],
+        "floors": ["1", "隔層", "2", "...", "15", "R"],
+        "tasks": ["外窗拆紙", "..."],
+        "data": {
+          "<building>": {
+            "<task>": {
+              "<floor>": {
+                "status": "done | partial | issue",
+                "date": "M/D 或 M/D(備註)"
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+  ```
+- **驗證條件**：必須同時滿足 `json.status === 'ok'`、`Array.isArray(json.sites)` 且 `json.sites.length > 0`，才會覆寫本機 `sites` 並寫入 `localStorage`。
+
+### 5.4 雲端寫入 API — 更新單一儲存格（前端 → Google Sheets）
+- **函式**：`pushCellToCloud(siteName, building, task, floor, status, date, note)`
+- **請求**：
+  - Method：`POST`
+  - URL：`${gasUrl}`
+  - Fetch 選項：`mode: 'no-cors'`、`headers: { 'Content-Type': 'application/json' }`
+- **Request Body JSON**：
+  ```json
+  {
+    "action": "updateCell",
+    "siteName": "櫻花中山之櫻",
+    "building": "A棟",
+    "task": "銅門施打",
+    "floor": "11",
+    "status": "done",
+    "date": "12/5",
+    "note": "缺A2戶"
+  }
+  ```
+- **欄位傳值規則**：
+  - `status`：`'done'` | `'partial'` | `'issue'` | `'none'`
+  - 當 `status === 'none'`（清除格位）時：`date` 傳 `""`、`note` 傳 `""`。
+  - **快速單點模式（`handleFloorClick`）**：`date` 傳今日 `M/D`（如 `"12/6"`），`note` 固定傳 `""`。
+  - **詳情抽屜模式（`cycleModalTask`）**：`date` 與 `note` 在 POST payload 中為**分開欄位**；但在本機 `site.data` 顯示快取中，會合併寫入 `date` 欄位為 `${dateVal}(${noteVal})`（無備註時僅存 `dateVal`）。
+
+### 5.5 雲端寫入 API — 新增施工項目（前端 → Google Sheets）
+- **函式**：`confirmAddTask()`
+- **請求**：
+  - Method：`POST`
+  - URL：`${gasUrl}`
+  - Fetch 選項：`mode: 'no-cors'`、`headers: { 'Content-Type': 'application/json' }`
+- **Request Body JSON**：
+  ```json
+  {
+    "action": "addTask",
+    "siteName": "櫻花中山之櫻",
+    "taskName": "玄關大理石門檻"
+  }
+  ```
+- **對應試算表行為**（依介面規範）：將新工項寫入目前工地分頁的所有棟別，且優先取代試算表中既有的 `「補」` 預留欄位，以維持既有試算表欄位索引順序。
+
+---
+
+## 6. 後續開發注意事項
+
+1. **禁止破壞既有關聯協定**：
+   - **未經我確認，不得修改既有的 Apps Script API 網址與試算表欄位索引順序。**
+   - 保持 `POST` 請求使用 `mode: 'no-cors'`（因 Google Apps Script Web App 跨網域 POST 預設不支援 CORS preflight；修改 headers 或 mode 需同步確認後端設定）。
+   - 保持 `sw.js` 中對 `script.google.com` 與非 `GET` 請求不快取的排除條件。
+2. **本機快取相容性**：
+   - 若調整前端資料結構，須相容既有 `localStorage['facade_sites_v2']` 格式，避免更新後遺失工地現場尚未同步的本機紀錄。
+   - 若修改 `index.html`、`manifest.json` 或 `icon.svg` 且需強制客戶端更新快取，應同步遞增 `sw.js` 內的 `CACHE_NAME` 版本號。
+3. **潛在邊界與細節提醒**：
+   - `index.html` 中按鈕事件目前採內嵌字串拼接（如 `onclick="selectTask('${t}')"`），後續若工項或棟別名稱可能包含單引號/特殊字元，建議改為 `data-*` 屬性搭配事件委派以防 HTML 屬性跳脫問題。
+   - 因 `POST` 使用 `no-cors`，瀏覽器無法讀取回應內容判斷遠端寫入是否成功；目前採樂觀更新（先寫本機再非同步推雲端），未來若要強化離線重送佇列（Retry Queue），應沿用相同的 `updateCell` / `addTask` payload 格式。
