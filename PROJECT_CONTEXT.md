@@ -134,7 +134,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v1'`。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v2'`（原 `v1`，已於截圖上傳功能更新時遞增）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './manifest.json', './icon.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -263,6 +263,54 @@
   }
   ```
 - **對應試算表行為**（依介面規範）：將新工項寫入目前工地分頁的所有棟別，且優先取代試算表中既有的 `「補」` 預留欄位，以維持既有試算表欄位索引順序。
+
+### 5.6 雲端截圖備份與 AI 辨識 API（前端 → Google Apps Script → Drive + Gemini）
+- **函式**：`handleProgressImageSelected(event)`
+- **前端壓縮**：使用 Canvas 將原圖長邊等比縮放至 `1280px` 並轉為 `image/jpeg`（品質 `0.82`）Base64。
+- **請求**：
+  - Method：`POST`
+  - URL：`${gasUrl}`（延用既有 Apps Script 網址，不更動）
+  - Fetch 選項：`headers: { 'Content-Type': 'text/plain;charset=utf-8' }`、`redirect: 'follow'`（使用 CORS simple request 避免 `OPTIONS` preflight，使前端可直接讀取回傳 JSON）。
+- **Request Body JSON**：
+  ```json
+  {
+    "action": "analyzeProgressImage",
+    "imageBase64": "<JPEG Base64 字串>",
+    "mimeType": "image/jpeg",
+    "originalFileName": "progress.jpg",
+    "activeSiteName": "櫻花中山之櫻",
+    "todayMD": "12/6",
+    "sitesContext": [
+      { "name": "櫻花中山之櫻", "buildings": ["A棟", "B棟", "C棟"], "floors": ["..."], "tasks": ["..."] }
+    ]
+  }
+  ```
+- **預期回傳 JSON 格式**：
+  ```json
+  {
+    "status": "ok",
+    "backup": {
+      "folderName": "工地進度照片備份",
+      "fileName": "2026-12-06_235500_櫻花中山之櫻.jpg",
+      "fileId": "...",
+      "fileUrl": "https://drive.google.com/file/d/.../view"
+    },
+    "summary": "辨識摘要文字",
+    "items": [
+      {
+        "siteName": "櫻花中山之櫻",
+        "building": "A棟",
+        "floor": "11",
+        "task": "銅門施打",
+        "status": "done",
+        "date": "12/6",
+        "note": ""
+      }
+    ]
+  }
+  ```
+- **防呆確認與寫回**：前端於 `#aiConfirmModal` 呈現辨識清單供人工勾選與微調修正，按下「確認寫入」後逐筆呼叫既有的 `pushCellToCloud()`（`action: "updateCell"`）寫回試算表並即時更新立面格子。
+- **金鑰安全隔離**：`GEMINI_API_KEY` 僅存放於 Google Apps Script 指令碼屬性（Script Properties），嚴禁寫入任何前端檔案。
 
 ---
 

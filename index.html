@@ -28,6 +28,11 @@
       50% { opacity: 0.4; }
     }
     .syncing { animation: pulseSync 1.2s infinite; }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .spin-loader { animation: spinSlow 1s linear infinite; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col pb-24">
@@ -73,6 +78,17 @@
   <!-- 控制面板（視角與工項篩選） -->
   <section class="bg-slate-900/70 border-b border-slate-800/80 px-3 py-2.5">
     <div class="max-w-6xl mx-auto flex flex-col gap-2">
+      <!-- 手機單手友善：上傳進度截圖（備份至雲端硬碟 + AI 辨識） -->
+      <div class="flex items-center gap-2">
+        <button onclick="triggerProgressImagePicker()" id="btnUploadScreenshot"
+          class="w-full sm:w-auto min-h-[42px] px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.98] transition text-xs sm:text-sm font-bold text-white shadow-md shadow-sky-950/40 border border-sky-400/40 flex items-center justify-center gap-2">
+          <span class="text-base leading-none">📷</span>
+          <span>上傳進度截圖</span>
+          <span class="text-[11px] font-medium text-sky-100/90 hidden sm:inline">（雲端備份 + AI 辨識）</span>
+        </button>
+        <input type="file" id="progressImageInput" accept="image/*" onchange="handleProgressImageSelected(event)" class="hidden" />
+      </div>
+
       <div class="flex flex-wrap items-center justify-between gap-2">
         <!-- 視角切換 -->
         <div class="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700">
@@ -206,6 +222,71 @@
       </button>
       <div class="pt-2 border-t border-slate-800 text-[11px] text-slate-500">
         提示：在手機瀏覽器選單點選「安裝應用程式」或「加入主畫面」，即可作為全螢幕獨立 App 使用。
+      </div>
+    </div>
+  </div>
+
+  <!-- AI 截圖上傳與辨識載入遮罩 -->
+  <div id="aiLoadingOverlay" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-sky-500/40 w-full max-w-sm rounded-2xl p-5 shadow-2xl flex flex-col items-center text-center gap-3">
+      <div class="w-12 h-12 rounded-full border-4 border-slate-700 border-t-sky-400 spin-loader"></div>
+      <img id="aiLoadingPreview" src="" alt="上傳預覽" class="hidden w-28 h-28 object-cover rounded-xl border border-slate-700 shadow" />
+      <div>
+        <h3 id="aiLoadingTitle" class="text-sm font-bold text-white">正在備份至雲端並進行 AI 辨識...</h3>
+        <p id="aiLoadingSub" class="text-xs text-slate-400 mt-1">圖片已壓縮傳送，請稍候數秒</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI 辨識結果：進度更新確認清單 Modal（防呆機制） -->
+  <div id="aiConfirmModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-2xl rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-white flex items-center gap-1.5">
+            <span>🤖</span><span>進度更新確認清單</span>
+          </h3>
+          <p class="text-[11px] text-slate-400 mt-0.5">請核對以下辨識結果，可手動勾選或微調修正後再寫入試算表</p>
+        </div>
+        <button onclick="closeAiConfirmModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0">✕</button>
+      </div>
+
+      <!-- 雲端備份資訊與 AI 摘要 -->
+      <div class="px-4 py-2.5 bg-slate-800/60 border-b border-slate-800 flex items-center gap-3">
+        <img id="aiConfirmThumb" src="" alt="截圖縮圖" class="hidden w-14 h-14 object-cover rounded-lg border border-slate-700 shrink-0" />
+        <div class="min-w-0 flex-1 text-xs space-y-1">
+          <div id="aiBackupInfo" class="text-emerald-400 font-semibold truncate"></div>
+          <div id="aiSummaryText" class="text-slate-300 leading-snug"></div>
+        </div>
+      </div>
+
+      <!-- 批次勾選與手動補登工具列 -->
+      <div class="px-4 py-2 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2">
+          <button onclick="toggleAllAiItems(true)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">全選</button>
+          <button onclick="toggleAllAiItems(false)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">全不選</button>
+          <span id="aiSelectedCount" class="text-slate-400 font-medium">已勾選 0 筆</span>
+        </div>
+        <button onclick="addManualAiRow()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-semibold">
+          ＋ 補一筆
+        </button>
+      </div>
+
+      <!-- 辨識清單列表 -->
+      <div id="aiConfirmList" class="p-3 sm:p-4 overflow-y-auto space-y-2.5 flex-1">
+        <!-- 動態生成可微調的進度項目 -->
+      </div>
+
+      <!-- 底部確認操作列 -->
+      <div class="px-4 py-3 border-t border-slate-800 bg-slate-900/95 flex items-center justify-end gap-2 rounded-b-2xl">
+        <button onclick="closeAiConfirmModal()" id="btnCancelAiWrite"
+          class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">
+          取消
+        </button>
+        <button onclick="confirmApplyAiUpdates()" id="btnConfirmAiWrite"
+          class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow flex items-center gap-1.5">
+          <span>✅</span><span id="btnConfirmAiWriteLabel">確認寫入</span>
+        </button>
       </div>
     </div>
   </div>
@@ -762,6 +843,505 @@
       renderAll();
       document.getElementById('menuModal').classList.add('hidden');
       showToast(`✅ 已新增工地：${name.trim()}`);
+    }
+
+    // ==========================================
+    // 截圖上傳、前端壓縮、AI 辨識與防呆確認寫入
+    // ==========================================
+    let aiPendingItems = [];
+    let aiCurrentThumbUrl = '';
+    let aiIsWriting = false;
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function triggerProgressImagePicker() {
+      if (!gasUrl) {
+        showToast('⚠️ 請先設定 Google Apps Script 雲端同步網址');
+        openCloudModal();
+        return;
+      }
+      const input = document.getElementById('progressImageInput');
+      input.value = '';
+      input.click();
+    }
+
+    function compressImageToJpegBase64(file, maxSide = 1280, quality = 0.82) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('讀取圖片失敗'));
+        reader.onload = e => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('圖片格式無法解析'));
+          img.onload = () => {
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            const longest = Math.max(w, h);
+            if (longest > maxSide) {
+              const ratio = maxSide / longest;
+              w = Math.round(w * ratio);
+              h = Math.round(h * ratio);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            // 填白底避免 PNG 透明區域轉 JPEG 變黑
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            const base64 = dataUrl.split(',')[1] || '';
+            const sizeKB = Math.round((base64.length * 3) / 4 / 1024);
+            resolve({ base64, dataUrl, width: w, height: h, sizeKB });
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function showAiLoading(show, subText = '', previewUrl = '') {
+      const overlay = document.getElementById('aiLoadingOverlay');
+      const imgEl = document.getElementById('aiLoadingPreview');
+      const subEl = document.getElementById('aiLoadingSub');
+      if (show) {
+        subEl.textContent = subText || '圖片已壓縮傳送，請稍候數秒';
+        if (previewUrl) {
+          imgEl.src = previewUrl;
+          imgEl.classList.remove('hidden');
+        } else {
+          imgEl.classList.add('hidden');
+        }
+        overlay.classList.remove('hidden');
+      } else {
+        overlay.classList.add('hidden');
+      }
+    }
+
+    function normalizeFloorKey(rawFloor, siteFloors) {
+      const s = String(rawFloor ?? '').trim();
+      if (!s) return siteFloors[0] || '1';
+      if (siteFloors.includes(s)) return s;
+      // 去除常見樓層後綴（如 11F / 11f / 11樓 -> 11）
+      const stripped = s.replace(/[fF樓層]$/g, '').trim();
+      if (siteFloors.includes(stripped)) return stripped;
+      if (/^rf$/i.test(s) && siteFloors.includes('R')) return 'R';
+      return stripped || s;
+    }
+
+    function normalizeStatusValue(rawStatus) {
+      const s = String(rawStatus ?? '').trim().toLowerCase();
+      if (['done', 'partial', 'issue', 'none'].includes(s)) return s;
+      if (s.includes('完工') || s.includes('完成') || s === 'ok') return 'done';
+      if (s.includes('部分') || s.includes('跳戶')) return 'partial';
+      if (s.includes('缺') || s.includes('修') || s.includes('異常')) return 'issue';
+      return 'done';
+    }
+
+    async function handleProgressImageSelected(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      if (!gasUrl) {
+        showToast('⚠️ 請先設定 Google Apps Script 雲端同步網址');
+        openCloudModal();
+        return;
+      }
+
+      try {
+        showAiLoading(true, '正在壓縮圖片（長邊 1280px JPEG）...');
+        updateSyncUI('syncing', '正在壓縮進度截圖...');
+
+        const compressed = await compressImageToJpegBase64(file, 1280, 0.82);
+        aiCurrentThumbUrl = compressed.dataUrl;
+
+        showAiLoading(
+          true,
+          `已壓縮為 ${compressed.width}×${compressed.height} JPEG（約 ${compressed.sizeKB} KB），上傳辨識中...`,
+          compressed.dataUrl
+        );
+        updateSyncUI('syncing', '正在備份至雲端並進行 AI 辨識...');
+
+        const activeSite = sites[activeSiteIdx] || sites[0];
+        const sitesContext = sites.map(s => ({
+          name: s.name,
+          buildings: s.buildings,
+          floors: s.floors,
+          tasks: s.tasks
+        }));
+
+        // 使用 text/plain 避免 GAS 跨網域 OPTIONS preflight，以利直接讀取回傳 JSON
+        const res = await fetch(gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          redirect: 'follow',
+          body: JSON.stringify({
+            action: 'analyzeProgressImage',
+            imageBase64: compressed.base64,
+            mimeType: 'image/jpeg',
+            originalFileName: file.name || 'progress.jpg',
+            activeSiteName: activeSite?.name || '',
+            todayMD: getTodayMD(),
+            sitesContext
+          })
+        });
+
+        const rawText = await res.text();
+        let json;
+        try {
+          json = JSON.parse(rawText);
+        } catch (parseErr) {
+          throw new Error('後端回傳非 JSON 格式，請確認 GAS 已更新並部署新版本');
+        }
+
+        if (json.status !== 'ok') {
+          const backupNote = json.backup?.fileName ? `（照片已備份：${json.backup.fileName}）` : '';
+          throw new Error((json.message || 'AI 辨識失敗') + backupNote);
+        }
+
+        const rawItems = Array.isArray(json.items) ? json.items : [];
+        aiPendingItems = rawItems.map(item => {
+          const matchedSite = sites.find(s => s.name === item.siteName) || activeSite || sites[0];
+          const siteName = matchedSite ? matchedSite.name : (item.siteName || '');
+          const buildings = matchedSite?.buildings || ['A棟'];
+          const floors = matchedSite?.floors || DEFAULT_FLOORS;
+          const tasks = matchedSite?.tasks || DEFAULT_TASKS;
+
+          let building = String(item.building ?? '').trim();
+          if (!buildings.includes(building) && buildings.includes(`${building}棟`)) {
+            building = `${building}棟`;
+          }
+          if (!building) building = buildings[0] || 'A棟';
+
+          const floor = normalizeFloorKey(item.floor, floors);
+          const task = String(item.task ?? '').trim() || (tasks[0] || '');
+          const status = normalizeStatusValue(item.status);
+          const date = String(item.date ?? '').trim() || getTodayMD();
+          const note = String(item.note ?? '').trim();
+
+          return {
+            checked: true,
+            siteName,
+            building,
+            floor,
+            task,
+            status,
+            date,
+            note
+          };
+        });
+
+        showAiLoading(false);
+        const now = new Date();
+        const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        updateSyncUI('connected', `已完成截圖備份與 AI 辨識（${timeStr}）`);
+        openAiConfirmModal(json.backup, json.summary);
+      } catch (err) {
+        console.error(err);
+        showAiLoading(false);
+        updateSyncUI('error', '截圖備份或 AI 辨識失敗');
+        showToast(`❌ ${err.message || '上傳失敗，請檢查網路與 GAS 設定'}`);
+      }
+    }
+
+    function openAiConfirmModal(backup, summary) {
+      const thumbEl = document.getElementById('aiConfirmThumb');
+      if (aiCurrentThumbUrl) {
+        thumbEl.src = aiCurrentThumbUrl;
+        thumbEl.classList.remove('hidden');
+      } else {
+        thumbEl.classList.add('hidden');
+      }
+
+      const backupEl = document.getElementById('aiBackupInfo');
+      if (backup && backup.fileName) {
+        const folderLabel = backup.folderName || '工地進度照片備份';
+        if (backup.fileUrl) {
+          backupEl.innerHTML = `☁️ 已備份至「${escapeHtml(folderLabel)}」：<a href="${escapeHtml(backup.fileUrl)}" target="_blank" rel="noopener" class="underline text-sky-400 hover:text-sky-300">${escapeHtml(backup.fileName)}</a>`;
+        } else {
+          backupEl.textContent = `☁️ 已備份至「${folderLabel}」：${backup.fileName}`;
+        }
+      } else {
+        backupEl.textContent = '☁️ 雲端備份完成';
+      }
+
+      const summaryEl = document.getElementById('aiSummaryText');
+      summaryEl.textContent = summary || (aiPendingItems.length > 0
+        ? `共辨識出 ${aiPendingItems.length} 筆施工進度，請確認後點擊「確認寫入」。`
+        : 'AI 未從圖片中辨識出明確的施工進度，您可點擊「＋ 補一筆」手動新增或關閉。');
+
+      renderAiConfirmList();
+      document.getElementById('aiConfirmModal').classList.remove('hidden');
+    }
+
+    function closeAiConfirmModal() {
+      if (aiIsWriting) return;
+      document.getElementById('aiConfirmModal').classList.add('hidden');
+    }
+
+    function toggleAllAiItems(checked) {
+      aiPendingItems.forEach(item => { item.checked = checked; });
+      renderAiConfirmList();
+    }
+
+    function addManualAiRow() {
+      const activeSite = sites[activeSiteIdx] || sites[0];
+      aiPendingItems.push({
+        checked: true,
+        siteName: activeSite?.name || '',
+        building: activeSite?.buildings?.[0] || 'A棟',
+        floor: activeSite?.floors?.[0] || '1',
+        task: (activeSite?.tasks?.includes(selectedTask) ? selectedTask : activeSite?.tasks?.[0]) || '',
+        status: 'done',
+        date: getTodayMD(),
+        note: ''
+      });
+      renderAiConfirmList();
+    }
+
+    function updateAiItemField(idx, field, value) {
+      const item = aiPendingItems[idx];
+      if (!item) return;
+      item[field] = value;
+
+      if (field === 'siteName') {
+        const targetSite = sites.find(s => s.name === value);
+        if (targetSite) {
+          if (!targetSite.buildings.includes(item.building)) item.building = targetSite.buildings[0] || '';
+          if (!targetSite.floors.includes(item.floor)) item.floor = targetSite.floors[0] || '';
+          if (!targetSite.tasks.includes(item.task)) item.task = targetSite.tasks[0] || '';
+        }
+        renderAiConfirmList();
+        return;
+      }
+
+      if (['checked', 'status', 'building', 'floor', 'task'].includes(field)) {
+        renderAiConfirmList();
+      }
+    }
+
+    function removeAiItem(idx) {
+      aiPendingItems.splice(idx, 1);
+      renderAiConfirmList();
+    }
+
+    function renderAiConfirmList() {
+      const container = document.getElementById('aiConfirmList');
+      const selectedCount = aiPendingItems.filter(i => i.checked).length;
+      document.getElementById('aiSelectedCount').textContent = `已勾選 ${selectedCount} / ${aiPendingItems.length} 筆`;
+      document.getElementById('btnConfirmAiWriteLabel').textContent = selectedCount > 0 ? `確認寫入（${selectedCount} 筆）` : '確認寫入';
+
+      if (aiPendingItems.length === 0) {
+        container.innerHTML = `
+          <div class="py-8 text-center text-xs text-slate-400 border border-dashed border-slate-700 rounded-xl">
+            目前清單為空，請點擊右上角「＋ 補一筆」或關閉此視窗。
+          </div>
+        `;
+        return;
+      }
+
+      const statusBadgeMap = {
+        done: 'border-emerald-400/50 bg-[#00FF00]/10',
+        partial: 'border-amber-400/50 bg-[#FFD700]/10',
+        issue: 'border-red-400/50 bg-[#FF5252]/10',
+        none: 'border-slate-700 bg-slate-800/40'
+      };
+
+      container.innerHTML = aiPendingItems.map((item, idx) => {
+        const siteObj = sites.find(s => s.name === item.siteName);
+        const siteNames = sites.map(s => s.name);
+        if (item.siteName && !siteNames.includes(item.siteName)) siteNames.unshift(item.siteName);
+
+        const buildings = [...(siteObj?.buildings || ['A棟', 'B棟', 'C棟'])];
+        if (item.building && !buildings.includes(item.building)) buildings.unshift(item.building);
+
+        const floors = [...(siteObj?.floors || DEFAULT_FLOORS)];
+        if (item.floor && !floors.includes(item.floor)) floors.unshift(item.floor);
+
+        const tasks = [...(siteObj?.tasks || DEFAULT_TASKS)];
+        if (item.task && !tasks.includes(item.task)) tasks.unshift(item.task);
+
+        const hasMismatch = !siteObj ||
+          !siteObj.buildings.includes(item.building) ||
+          !siteObj.floors.includes(item.floor) ||
+          !siteObj.tasks.includes(item.task);
+
+        const cardAccent = !item.checked
+          ? 'border-slate-800 bg-slate-900/50 opacity-55'
+          : (hasMismatch ? 'border-amber-400 bg-amber-500/10' : (statusBadgeMap[item.status] || 'border-slate-700 bg-slate-800/60'));
+
+        return `
+          <div class="rounded-xl border p-3 transition space-y-2 ${cardAccent}">
+            <div class="flex items-center justify-between gap-2">
+              <label class="flex items-center gap-2 cursor-pointer text-xs font-bold text-white">
+                <input type="checkbox" ${item.checked ? 'checked' : ''}
+                  onchange="updateAiItemField(${idx}, 'checked', this.checked)"
+                  class="w-4 h-4 accent-emerald-500 rounded" />
+                <span>第 ${idx + 1} 筆</span>
+                ${hasMismatch ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">⚠️ 請核對名稱</span>' : ''}
+              </label>
+              <button onclick="removeAiItem(${idx})" title="移除此筆"
+                class="text-xs text-slate-400 hover:text-red-400 px-1.5 py-0.5 rounded">🗑️</button>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">案場</label>
+                <select onchange="updateAiItemField(${idx}, 'siteName', this.value)"
+                  class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
+                  ${siteNames.map(n => `<option value="${escapeHtml(n)}" ${n === item.siteName ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">棟別</label>
+                <select onchange="updateAiItemField(${idx}, 'building', this.value)"
+                  class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
+                  ${buildings.map(b => `<option value="${escapeHtml(b)}" ${b === item.building ? 'selected' : ''}>${escapeHtml(b)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">樓層</label>
+                <select onchange="updateAiItemField(${idx}, 'floor', this.value)"
+                  class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
+                  ${floors.map(f => `<option value="${escapeHtml(f)}" ${f === item.floor ? 'selected' : ''}>${escapeHtml(f)}${/^\d+$/.test(f) ? 'F' : ''}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">狀態</label>
+                <select onchange="updateAiItemField(${idx}, 'status', this.value)"
+                  class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-bold">
+                  <option value="done" ${item.status === 'done' ? 'selected' : ''}>🟢 已完工</option>
+                  <option value="partial" ${item.status === 'partial' ? 'selected' : ''}>🟡 跳戶/部分</option>
+                  <option value="issue" ${item.status === 'issue' ? 'selected' : ''}>🔴 缺料/待修</option>
+                  <option value="none" ${item.status === 'none' ? 'selected' : ''}>⬜ 未施作</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
+              <div class="sm:col-span-5">
+                <label class="block text-[10px] text-slate-400 mb-0.5">工項名稱</label>
+                <select onchange="updateAiItemField(${idx}, 'task', this.value)"
+                  class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
+                  ${tasks.map(t => `<option value="${escapeHtml(t)}" ${t === item.task ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="sm:col-span-3">
+                <label class="block text-[10px] text-slate-400 mb-0.5">施工日期</label>
+                <input type="text" value="${escapeHtml(item.date)}"
+                  oninput="updateAiItemField(${idx}, 'date', this.value.trim())"
+                  placeholder="如 12/6"
+                  class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-bold" />
+              </div>
+              <div class="sm:col-span-4">
+                <label class="block text-[10px] text-slate-400 mb-0.5">備註（選填）</label>
+                <input type="text" value="${escapeHtml(item.note)}"
+                  oninput="updateAiItemField(${idx}, 'note', this.value.trim())"
+                  placeholder="如：缺A2戶"
+                  class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" />
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function confirmApplyAiUpdates() {
+      if (aiIsWriting) return;
+      const toApply = aiPendingItems.filter(i => i.checked);
+      if (toApply.length === 0) {
+        showToast('⚠️ 請至少勾選一筆要寫入的進度');
+        return;
+      }
+
+      aiIsWriting = true;
+      const btnConfirm = document.getElementById('btnConfirmAiWrite');
+      const btnCancel = document.getElementById('btnCancelAiWrite');
+      const btnLabel = document.getElementById('btnConfirmAiWriteLabel');
+      btnConfirm.disabled = true;
+      btnCancel.disabled = true;
+      btnConfirm.classList.add('opacity-60');
+
+      let appliedCount = 0;
+      let firstWrittenSiteIdx = -1;
+      let firstWrittenTask = '';
+
+      try {
+        for (let i = 0; i < toApply.length; i++) {
+          const item = toApply[i];
+          btnLabel.textContent = `寫入中 ${i + 1}/${toApply.length}...`;
+
+          const sIdx = sites.findIndex(s => s.name === item.siteName);
+          const dateVal = item.date || getTodayMD();
+          const noteVal = item.note || '';
+          const fullLabel = noteVal ? `${dateVal}(${noteVal})` : dateVal;
+
+          if (sIdx >= 0) {
+            const site = sites[sIdx];
+            site.data = site.data || {};
+            site.data[item.building] = site.data[item.building] || {};
+            site.data[item.building][item.task] = site.data[item.building][item.task] || {};
+
+            if (item.status === 'none') {
+              delete site.data[item.building][item.task][item.floor];
+            } else {
+              site.data[item.building][item.task][item.floor] = {
+                status: item.status,
+                date: fullLabel
+              };
+            }
+            if (firstWrittenSiteIdx < 0) {
+              firstWrittenSiteIdx = sIdx;
+              firstWrittenTask = item.task;
+            }
+          }
+
+          // 呼叫既有 updateCell API 寫回 Google 試算表
+          await pushCellToCloud(
+            item.siteName,
+            item.building,
+            item.task,
+            item.floor,
+            item.status,
+            item.status === 'none' ? '' : dateVal,
+            item.status === 'none' ? '' : noteVal
+          );
+          appliedCount++;
+
+          if (i < toApply.length - 1) {
+            await new Promise(r => setTimeout(r, 180));
+          }
+        }
+
+        if (firstWrittenSiteIdx >= 0) {
+          activeSiteIdx = firstWrittenSiteIdx;
+          if (firstWrittenTask && sites[activeSiteIdx].tasks.includes(firstWrittenTask)) {
+            selectedTask = firstWrittenTask;
+          }
+        }
+
+        saveLocal();
+        renderAll();
+        aiIsWriting = false;
+        closeAiConfirmModal();
+        showToast(`✅ 已寫入 ${appliedCount} 筆進度並更新立面看板`);
+      } catch (err) {
+        console.error(err);
+        showToast('❌ 寫入過程發生錯誤，部分項目已暫存本機');
+      } finally {
+        aiIsWriting = false;
+        btnConfirm.disabled = false;
+        btnCancel.disabled = false;
+        btnConfirm.classList.remove('opacity-60');
+        btnLabel.textContent = '確認寫入';
+      }
     }
 
     // ==========================================

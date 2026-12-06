@@ -1,0 +1,10 @@
+# Google Apps Script 後端暫存參考檔（避免推送至公開 GitHub 倉庫）
+*.gs
+gas_reference/
+gas_*.txt
+
+# 本機環境與系統暫存檔
+.env
+.env.*
+.DS_Store
+Thumbs.db
