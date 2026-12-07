@@ -70,17 +70,10 @@
       </div>
     </div>
 
-    <!-- 第 1 層：精簡膠囊快捷工具列（上傳進度截圖 / 案場管理 / 待審核回報） -->
+    <!-- 第 1 層：精簡膠囊快捷工具列（案場管理 / 待審核回報 / 上傳進度截圖） -->
     <div class="max-w-6xl mx-auto mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-      <button onclick="triggerProgressImagePicker()" id="btnUploadScreenshot"
-        class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-white shadow-sm border border-sky-400/40 flex items-center justify-center gap-1 whitespace-nowrap">
-        <span class="leading-none">📷</span>
-        <span>上傳進度截圖</span>
-      </button>
-      <input type="file" id="progressImageInput" accept="image/*" onchange="handleProgressImageSelected(event)" class="hidden" />
-
       <button onclick="openSiteManageModal()" id="btnSiteManage"
-        class="shrink-0 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-emerald-300 border border-emerald-500/40 flex items-center justify-center gap-1 whitespace-nowrap">
+        class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-emerald-300 border border-emerald-500/40 flex items-center justify-center gap-1 whitespace-nowrap">
         <span class="leading-none">🏗️</span>
         <span>案場管理</span>
       </button>
@@ -91,6 +84,13 @@
         <span>待審核回報</span>
         <span id="pendingCountBadge" class="px-1.5 py-0.5 rounded-full bg-slate-700 text-slate-300 text-[11px] font-extrabold leading-none min-w-[20px] text-center">0</span>
       </button>
+
+      <button onclick="triggerProgressImagePicker()" id="btnUploadScreenshot"
+        class="shrink-0 px-2 sm:px-2.5 py-1.5 rounded-lg bg-sky-600/90 hover:bg-sky-500 active:scale-[0.98] transition text-[10px] sm:text-[11px] font-bold text-white shadow-sm border border-sky-400/40 flex items-center justify-center gap-1 whitespace-nowrap">
+        <span class="text-[9px] sm:text-[10px] leading-none">📷</span>
+        <span>上傳進度截圖</span>
+      </button>
+      <input type="file" id="progressImageInput" accept="image/*" onchange="handleProgressImageSelected(event)" class="hidden" />
     </div>
 
     <!-- 第 2 層：醒目大按鈕高度多工地分頁列 -->
