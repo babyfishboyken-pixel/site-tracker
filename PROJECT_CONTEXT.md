@@ -15,11 +15,11 @@
 | 檔案 | 用途說明 |
 | :--- | :--- |
 | `index.html` | 工務端主看板 SPA（立面色塊看板、可展開具名標籤與二維對照矩陣熱力圖、統一分享彈窗含矩陣圖卡與唯讀連結、`?readonly=1` 唯讀檢視模式、圖卡化待審核回報中心、AI 截圖辨識防呆清單） |
-| `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、動態新增工地案場含相似名稱防呆、三欄工項按鈕網格含虛線「＋ 新增施工工項」彈窗與自動綠色勾選、兩段式預覽圖卡、防連點唯一單號 `submissionId`、斷線自動重試與 `worker_report_draft` 本機草稿暫存重送） |
+| `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、免施作工項反灰鎖定與部分樓層免施作自動跳過提示、動態新增工地案場含相似名稱防呆、三欄工項按鈕網格含虛線「＋ 新增施工工項」彈窗與自動綠色勾選、兩段式預覽圖卡、防連點唯一單號 `submissionId`、斷線自動重試與 `worker_report_draft` 本機草稿暫存重送） |
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v17`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v18`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -52,21 +52,21 @@
 
 ### 2.2 控制面板（`<section>`）
 1. **視角切換（`viewMode`）與熱力圖矩陣開關（`overviewSubMode`）**
-   - `🎯 單一工項立面`（`viewMode = 'single'`，`#modeSingleBtn`）：顯示各棟各樓層在「單一選定工項」的色塊與日期。
-   - `▦ 全工項總覽熱力圖`（`viewMode = 'overview'`，`#modeOverviewBtn`）：支援兩種檢視子模式，由視角列右側 `📐 工項對照矩陣`（`#btnToggleMatrixMode`）一鍵切換：
-     - **條狀熱力圖（`overviewSubMode = 'bars'`）**：顯示各樓層完成比例與微型色塊列；點擊任一樓層即在卡片內部展開所有工項的**具名狀態膠囊**（綠底附日期／黃底／紅底／灰底），再次點擊收合（非唯讀模式下於展開區提供 `✏️ 編輯此樓層進度` 入口）。
-     - **二維工項對照矩陣（`overviewSubMode = 'matrix'`）**：單欄滿版寬度表格，左側固定凍結樓層欄（頂層至 `1F` 與完成比例），表頭以直排中文字（`writing-mode: vertical-rl`）完整呈現全部工項名稱，中間格子顯示狀態色塊，方便手機左右滑動對照。
+   - 網頁載入預設視角為 **`🎯 全工項總覽熱力圖`**（排左側第一位，`viewMode = 'overview'`，`#modeOverviewBtn`），且優先進入 **`📐 工項對照矩陣`**（`overviewSubMode = 'matrix'`）；右側第二位為 **`▦ 單一工項立面`**（`viewMode = 'single'`，`#modeSingleBtn`）。
+   - `🎯 全工項總覽熱力圖` 支援兩種子模式，由視角列右側 `#btnToggleMatrixMode` 一鍵切換，且均**移除各樓層的 `X/X 項` 計數文字**：
+     - **二維工項對照矩陣（`overviewSubMode = 'matrix'`，預設）**：單欄滿版寬度表格，左側固定凍結樓層欄（頂層至 `1F`，長按樓層名稱可開啟 `#batchExemptModal` 批次設定該樓層不必施作工項），表頭以直排中文字（`writing-mode: vertical-rl`）完整呈現全部工項名稱，中間格子顯示 5 種狀態色塊（含黑底斜線「不必施作」），支援單點蓋章與 400ms 長按狀態選單（滑動超過 8px 自動取消防誤觸）。
+     - **條狀熱力圖（`overviewSubMode = 'bars'`）**：顯示各樓層微型色塊列；點擊任一樓層即在卡片內部展開所有工項的**具名狀態膠囊**（綠底附日期／黃底／紅底／黑底斜線免施作／灰底），再次點擊收合（非唯讀模式下於展開區提供 `✏️ 編輯此樓層進度` 入口）。
 2. **唯讀分享模式（`?site=案場名稱&readonly=1`）**
-   - 載入時解析 `URLSearchParams`：若帶 `site` 則自動切換至該案場；若帶 `readonly=1` 則預設進入 `▦ 全工項總覽熱力圖`、頂部顯示 `🔒 唯讀檢視模式` 徽章，並隱藏所有編輯與管理按鈕（`🏗️ 案場管理`、`🔔 待審核回報`、`📷 上傳進度截圖`、`☁️ 雲端同步`、`⚙️`、`⚡ 點擊模式`、`🛠️ 工項管理`）且禁止修改任何樓層狀態，僅保留視角切換、矩陣對照與 `🔄 同步` 純檢視功能；訪客裝置若無本機 `facade_gas_url` 則以唯讀記憶體預設網址即時拉取進度（不覆蓋 `localStorage`）。
-2. **狀態圖例列（緊接視角切換下方）**
-   - 顯示四種進度色塊圖例（`已完工`／`跳戶/部分`／`缺料/待修`／`未施作`）；不再於此列重複顯示全案總進度百分比（已由上方大案場分頁徽章呈現）。
-3. **點擊模式與工項管理列（`#tapActionBar`，位於狀態圖例下方，僅在 `single` 模式顯示）**
+   - 載入時解析 `URLSearchParams`：若帶 `site` 則自動切換至該案場；若帶 `readonly=1` 則頂部顯示 `🔒 唯讀檢視模式` 徽章，並隱藏所有編輯與管理按鈕（`🏗️ 案場管理`、`🔔 待審核回報`、`📷 上傳進度截圖`、`☁️ 雲端同步`、`⚙️`、`⚡ 點擊模式`、`🛠️ 工項管理`）且停用所有點擊與長按編輯，僅保留純檢視與 `🔄 同步` 功能；訪客裝置若無本機 `facade_gas_url` 則以唯讀記憶體預設網址即時拉取進度（不覆蓋 `localStorage`）。
+3. **狀態圖例列（緊接視角切換下方）**
+   - 顯示五種進度色塊圖例（`已完工`／`跳戶/部分`／`缺料/待修`／`未施作`／`⬛╱ 不必施作`）。
+4. **點擊模式與工項管理列（`#tapActionBar`，非唯讀時於 `single` 與 `overview + matrix` 模式顯示）**
    - `⚡ 點擊模式`（`#btnQuickTap` → `toggleQuickTap()`）：
-     - `quickTapMode = false`（預設）：`點擊模式：開啟詳情抽屜`（點擊樓層開啟 `#floorModal`）。
-     - `quickTapMode = true`：`點擊模式：單點直接蓋章完工`（單點樓層直接循環切換狀態並立即寫回雲端）。
-   - `🛠️ 工項管理`按鈕：開啟 `#manageTasksModal`（內部整合「＋ 新增施工工項」、工項改名與刪除）。
-4. **工項橫向快選列（`#taskSelectorBar`，位於操作列正下方，僅在 `single` 模式顯示）**
-   - 依 `sites[activeSiteIdx].tasks` 動態產生膠囊按鈕，點擊呼叫 `selectTask(task)` 切換 `selectedTask`；切回全工項總覽熱力圖時與 `#tapActionBar` 一同自動隱藏。
+     - `quickTapMode = false`（預設）：`點擊模式：開啟詳情抽屜`（輕點開啟 `#floorModal`）。
+     - `quickTapMode = true`：`點擊模式：單點直接蓋章完工`（於單一工項立面或工項對照矩陣輕點皆直接循環切換狀態並寫回雲端；遇「不必施作」格不直接覆蓋並提示長按修改）。
+   - `🛠️ 工項管理`按鈕：開啟 `#manageTasksModal`（內部整合「＋ 新增施工工項」、排序、改名與刪除）。
+5. **工項橫向快選列（`#taskSelectorBar`，僅在 `single` 模式顯示）**
+   - 依 `sites[activeSiteIdx].tasks` 動態產生膠囊按鈕，點擊呼叫 `selectTask(task)` 切換 `selectedTask`。
 
 ### 2.3 主畫面：建築立面色塊剖面圖（`<main>` → `#facadeGrid`）
 - **響應式格線**：`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4`，每棟建築（`site.buildings`）為一張獨立卡片。
@@ -84,14 +84,15 @@
      - 點擊直接觸發 `openFloorModal(bldg, floor)`。
 
 ### 2.4 狀態色塊定義與狀態循環順序
-所有狀態統一使用以下四種代碼與配色：
+所有狀態統一使用以下五種代碼與配色（前四種參與單點循環，`exempt` 須透過 400ms 長按狀態選單或批次免施作彈窗設定／解除，並完全排除完成率分母與分子）：
 
-| 狀態值 (`status`) | 中文意義 | 卡片背景色 / 邊框 / 文字 | 狀態循環順序（點擊切換） |
+| 狀態值 (`status`) | 中文意義 | 卡片背景色 / 邊框 / 文字 | 狀態循環順序（單點切換） |
 | :--- | :--- | :--- | :--- |
 | `'none'`（或未建立該 key） | 未施作 | `bg-slate-800/90` / `border-slate-700` / `text-slate-300` | 1. `none` → `done` |
 | `'done'` | 已完工 | `bg-[#00FF00]` / `border-emerald-300` / `text-slate-950` | 2. `done` → `partial` |
 | `'partial'` | 跳戶/部分 | `bg-[#FFD700]` / `border-amber-200` / `text-slate-950` | 3. `partial` → `issue` |
 | `'issue'` | 缺料/待修 | `bg-[#FF5252]` / `border-red-300` / `text-white` | 4. `issue` → `none`（刪除該樓層 key） |
+| `'exempt'` | 不必施作 | `.cell-exempt`（純黑 `#09090b` ＋ 灰色對角斜線 `╱` `#71717a` / 邊框 `#3f3f46`） | 單點不覆蓋（提示長按修改）；長按選單或樓層批次設定可直選／清除 |
 
 ### 2.5 彈窗（Modals）與提示元件
 - **`#floorModal`（樓層詳情與單手更新抽屜）**：
@@ -106,6 +107,8 @@
 - **`#manageTasksModal`（工項管理彈窗）**：頂部整合「＋ 新增施工工項」（開啟 `#addTaskModal`），每列提供 `📌 置頂`、`⬆️`、`⬇️` 即時排序調整、改名與刪除（含紅色二次確認），底部提供 `💾 儲存工項排序` 寫回所有棟別並重新同步。
 - **`#addTaskModal`（新增工項，`z-[55]`）**：可自 `#manageTasksModal` 內開啟，呼叫後端 `addTask` 於目前案場全棟別插入新工項列，成功後透過 `syncNewTaskToSiteAllBuildings()` 同步寫入前端全棟別並刷新介面。
 - **`#menuModal`（系統管理與離線備份）**：專責系統與備份功能，包含匯出全部案場 JSON 備份（`工地進度備份_M-D.json`）、匯入 JSON 還原、複製工班專用回報連結（`report.html`）。
+- **`#cellStatusPopover`（長按懸浮狀態選單）**：在單一工項立面或工項對照矩陣長按滿 `400ms`（移動超過 `8px` 自動取消防誤觸，支援震動微震提示）於手指旁彈出，一鍵直選 `🟢 已完工`、`🟡 跳戶／部分`、`🔴 缺料／待修`、`⬛╱ 不必施作`、`⬜ 清除為未施作`。
+- **`#batchExemptModal`（單一樓層批次設定不必施作彈窗）**：於工項對照矩陣長按左側樓層名稱（如 `R`、`隔層`、`1F`）開啟，多選勾選該樓層免施作工項並一次批次寫回試算表。
 - **`#toast`**：底部浮動訊息提示，顯示 2.6 秒後自動隱藏。
 
 ---
@@ -119,8 +122,8 @@
 
 ### 3.2 分頁渲染與完成率計算
 - `renderSiteTabs()` 走訪 `sites`，為每個案場產生按鈕並綁定 `onclick="switchSite(${idx})"`。
-- 每個分頁標籤上同時顯示案場名稱與全案完成率百分比 `calcSiteCompletion(site)`：
-  - 分母：`buildings.length × tasks.length × floors.length`
+- 每個分頁標籤上同時顯示案場名稱與全案完成率百分比 `calcSiteCompletion(site)`（全站案場分頁、各棟矩陣、單一工項與分享圖卡皆一致排除 `status === 'exempt'`）：
+  - 分母：所有非 `'exempt'` 格數
   - 分子：`status === 'done'` 的格數
   - 計算：`total === 0 ? 0 : Math.round((done / total) * 100)`
 - 啟用分頁樣式：`bg-emerald-500/20 border-emerald-400 text-emerald-300`，徽章為 `bg-emerald-500 text-slate-950`。
@@ -161,7 +164,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v17'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v18'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -273,8 +276,9 @@
   }
   ```
 - **欄位傳值規則**：
-  - `status`：`'done'` | `'partial'` | `'issue'` | `'none'`
-  - 當 `status === 'none'`（清除格位）時：`date` 傳 `""`、`note` 傳 `""`。
+  - `status`：`'done'` | `'partial'` | `'issue'` | `'exempt'` | `'none'`
+  - 當 `status === 'exempt'`（不必施作）時：後端 `updateSheetCell` 寫入 `'╱'`、背景 `#18181b`、字色 `#9ca3af`、置中對齊；讀取端 `parseSiteSheet` 遇 `'╱'`／`'免'` 或深黑灰底色（`#18181b` / `#000000`）即回傳 `status: 'exempt'`。
+  - 當 `status === 'none'`（清除格位）時：`date` 傳 `""`、`note` 傳 `""`，後端清空文字並還原背景與字色。
   - **快速單點模式（`handleFloorClick`）**：`date` 傳今日 `M/D`（如 `"12/6"`），`note` 固定傳 `""`。
   - **詳情抽屜模式（`cycleModalTask`）**：`date` 與 `note` 在 POST payload 中為**分開欄位**；但在本機 `site.data` 顯示快取中，會合併寫入 `date` 欄位為 `${dateVal}(${noteVal})`（無備註時僅存 `dateVal`）。
 

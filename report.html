@@ -433,7 +433,46 @@
       return true;
     }
 
-    // 篩選與剝離隱私欄位：只保留結構，絕不保留 data/備註/完成率
+    // 篩選與剝離隱私欄位：只保留結構與「不必施作」座標對照（exemptMap），絕不保留施工進度/日期/備註/完成率
+    function extractExemptMapFromRawSite(rawSite) {
+      const map = {};
+      if (rawSite && rawSite.exemptMap && typeof rawSite.exemptMap === 'object') {
+        Object.keys(rawSite.exemptMap).forEach(b => {
+          const tObj = rawSite.exemptMap[b];
+          if (!tObj || typeof tObj !== 'object') return;
+          Object.keys(tObj).forEach(t => {
+            const fObj = tObj[t];
+            if (!fObj || typeof fObj !== 'object') return;
+            Object.keys(fObj).forEach(f => {
+              if (fObj[f]) {
+                map[b] = map[b] || {};
+                map[b][t] = map[b][t] || {};
+                map[b][t][f] = true;
+              }
+            });
+          });
+        });
+      }
+      if (rawSite && rawSite.data && typeof rawSite.data === 'object') {
+        Object.keys(rawSite.data).forEach(b => {
+          const tObj = rawSite.data[b];
+          if (!tObj || typeof tObj !== 'object') return;
+          Object.keys(tObj).forEach(t => {
+            const fObj = tObj[t];
+            if (!fObj || typeof fObj !== 'object') return;
+            Object.keys(fObj).forEach(f => {
+              if (fObj[f] && fObj[f].status === 'exempt') {
+                map[b] = map[b] || {};
+                map[b][t] = map[b][t] || {};
+                map[b][t][f] = true;
+              }
+            });
+          });
+        });
+      }
+      return map;
+    }
+
     function sanitizeSitesForWorker(rawSites) {
       if (!Array.isArray(rawSites)) return [];
       return rawSites
@@ -442,8 +481,42 @@
           name: String(s.name).trim(),
           buildings: Array.isArray(s.buildings) && s.buildings.length > 0 ? s.buildings : ['A棟', 'B棟'],
           floors: Array.isArray(s.floors) && s.floors.length > 0 ? s.floors : [...DEFAULT_FLOORS],
-          tasks: Array.isArray(s.tasks) && s.tasks.length > 0 ? s.tasks : [...DEFAULT_TASKS]
+          tasks: Array.isArray(s.tasks) && s.tasks.length > 0 ? s.tasks : [...DEFAULT_TASKS],
+          exemptMap: extractExemptMapFromRawSite(s)
         }));
+    }
+
+    function isTaskExemptAt(site, bldg, task, floor) {
+      return Boolean(site?.exemptMap?.[bldg]?.[task]?.[floor]);
+    }
+
+    function getBlockTaskExemptInfo(block, task) {
+      const site = getSiteByName(block?.siteName);
+      const floors = Array.isArray(block?.floors) ? block.floors : [];
+      if (!site || !block?.building || floors.length === 0) {
+        return { totalFloors: floors.length, exemptFloors: [], nonExemptFloors: floors, allExempt: false, someExempt: false };
+      }
+      const exemptFloors = [];
+      const nonExemptFloors = [];
+      floors.forEach(f => {
+        if (isTaskExemptAt(site, block.building, task, f)) {
+          exemptFloors.push(f);
+        } else {
+          nonExemptFloors.push(f);
+        }
+      });
+      return {
+        totalFloors: floors.length,
+        exemptFloors,
+        nonExemptFloors,
+        allExempt: floors.length > 0 && exemptFloors.length === floors.length,
+        someExempt: exemptFloors.length > 0 && exemptFloors.length < floors.length
+      };
+    }
+
+    function pruneFullyExemptTasksFromBlock(block) {
+      if (!block || !Array.isArray(block.tasks) || block.tasks.length === 0) return;
+      block.tasks = block.tasks.filter(t => !getBlockTaskExemptInfo(block, t).allExempt);
     }
 
     // 從本機快取讀出純結構（若完全沒網路時仍可先顯示清單）
@@ -591,6 +664,7 @@
           const allowedTasks = [...site.tasks, ...block.customTasks];
           block.floors = block.floors.filter(f => site.floors.includes(f));
           block.tasks = block.tasks.filter(t => allowedTasks.includes(t));
+          pruneFullyExemptTasksFromBlock(block);
           if (!site.floors.includes(block.rangeStart)) block.rangeStart = site.floors[site.floors.length - 1] || '';
           if (!site.floors.includes(block.rangeEnd)) block.rangeEnd = site.floors[0] || '';
         }
@@ -661,6 +735,7 @@
       const block = blocks.find(b => b.id === blockId);
       if (!block) return;
       block.building = bldg;
+      pruneFullyExemptTasksFromBlock(block);
       renderBlocks();
     }
 
@@ -673,6 +748,7 @@
       } else {
         block.floors.push(floor);
       }
+      pruneFullyExemptTasksFromBlock(block);
       renderBlocks();
     }
 
@@ -698,6 +774,7 @@
           block.floors.push(floors[i]);
         }
       }
+      pruneFullyExemptTasksFromBlock(block);
       renderBlocks();
       showToast(`✅ 已選取 ${formatCompactFloors(block.floors, floors)}`);
     }
@@ -712,6 +789,10 @@
     function toggleBlockTask(blockId, task) {
       const block = blocks.find(b => b.id === blockId);
       if (!block) return;
+      if (getBlockTaskExemptInfo(block, task).allExempt) {
+        showToast('⛔ 此工項在所選樓層皆標記為「免施作」，無需回報');
+        return;
+      }
       const idx = block.tasks.indexOf(task);
       if (idx >= 0) {
         block.tasks.splice(idx, 1);
@@ -1016,6 +1097,16 @@
               </div>
               <div class="grid grid-cols-3 gap-2">
                 ${tasks.map(t => {
+                  const exInfo = getBlockTaskExemptInfo(block, t);
+                  if (exInfo.allExempt) {
+                    return `
+                      <button type="button" disabled
+                        class="min-h-[46px] px-2 py-2 rounded-xl border border-zinc-800 bg-zinc-950/90 text-zinc-500 text-xs font-bold text-left flex flex-col justify-between gap-1 opacity-70 cursor-not-allowed">
+                        <span class="leading-tight line-through">${escapeHtml(t)}</span>
+                        <span class="self-end px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-700 text-[10px] text-zinc-400 font-extrabold leading-none">免施作</span>
+                      </button>
+                    `;
+                  }
                   const selected = block.tasks.includes(t);
                   return `
                     <button type="button" onclick="toggleBlockTask(${block.id}, '${escapeHtml(t)}')"
@@ -1024,7 +1115,7 @@
                           ? 'bg-emerald-500 border-emerald-300 text-slate-950 shadow-sm'
                           : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
                       }">
-                      <span class="leading-tight">${escapeHtml(t)}</span>
+                      <span class="leading-tight">${escapeHtml(t)}${exInfo.someExempt ? `<span class="block text-[9px] font-semibold ${selected ? 'text-slate-900/80' : 'text-zinc-400'}">部分層免施作</span>` : ''}</span>
                       <span class="shrink-0 text-xs">${selected ? '✓' : ''}</span>
                     </button>
                   `;
@@ -1123,6 +1214,7 @@
       }
 
       const preparedBlocks = [];
+      const skippedExemptNotices = [];
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
         const allTasks = [...new Set((b.tasks || []).map(t => String(t || '').trim()).filter(Boolean))];
@@ -1153,20 +1245,50 @@
           return 0;
         });
 
-        preparedBlocks.push({
-          siteName: b.siteName,
-          building: b.building,
-          floors: orderedFloors,
-          floorSummary: ReportCard.formatCompactFloors(orderedFloors, siteFloors),
-          tasks: allTasks,
-          status: b.status || 'done',
-          note: String(b.note || '').trim(),
-          imageBase64: b.photoBase64 || '',
-          mimeType: b.photoBase64 ? 'image/jpeg' : ''
+        // 依各工項自動排除「不必施作（exempt）」樓層，避免誤報免施作樓層
+        const groupedByValidFloors = new Map();
+        allTasks.forEach(t => {
+          const validFloors = orderedFloors.filter(f => !isTaskExemptAt(site, b.building, t, f));
+          const skippedFloors = orderedFloors.filter(f => isTaskExemptAt(site, b.building, t, f));
+          if (skippedFloors.length > 0) {
+            const skippedSummary = formatCompactFloors(skippedFloors, siteFloors);
+            skippedExemptNotices.push(`${b.building} ${t}（略過免施作 ${skippedSummary}）`);
+          }
+          if (validFloors.length === 0) return;
+          const key = validFloors.join('|');
+          if (!groupedByValidFloors.has(key)) {
+            groupedByValidFloors.set(key, { floors: validFloors, tasks: [] });
+          }
+          groupedByValidFloors.get(key).tasks.push(t);
+        });
+
+        if (groupedByValidFloors.size === 0) {
+          showToast(`⚠️ 第 ${i + 1} 筆所選樓層與工項皆為「免施作」，請重新選擇`);
+          return null;
+        }
+
+        let isFirstGroupOfBlock = true;
+        groupedByValidFloors.forEach(g => {
+          preparedBlocks.push({
+            siteName: b.siteName,
+            building: b.building,
+            floors: g.floors,
+            floorSummary: ReportCard.formatCompactFloors(g.floors, siteFloors),
+            tasks: g.tasks,
+            status: b.status || 'done',
+            note: String(b.note || '').trim(),
+            imageBase64: isFirstGroupOfBlock ? (b.photoBase64 || '') : '',
+            mimeType: isFirstGroupOfBlock && b.photoBase64 ? 'image/jpeg' : ''
+          });
+          isFirstGroupOfBlock = false;
         });
       }
 
-      return { reporter, workDateMD, preparedBlocks };
+      if (skippedExemptNotices.length > 0) {
+        showToast(`ℹ️ 已自動跳過免施作樓層：${skippedExemptNotices.join('、')}`);
+      }
+
+      return { reporter, workDateMD, preparedBlocks, skippedExemptNotices };
     }
 
     function generateSubmissionId() {
@@ -1266,8 +1388,11 @@
 
       const photoCount = draft.preparedBlocks.filter(b => b.imageBase64).length;
       const photoNote = photoCount > 0 ? `（含 ${photoCount} 張現場照片）` : '';
+      const exemptNote = Array.isArray(draft.skippedExemptNotices) && draft.skippedExemptNotices.length > 0
+        ? `｜已自動略過免施作：${draft.skippedExemptNotices.join('、')}`
+        : '';
       document.getElementById('previewModalMeta').textContent =
-        `共 ${draft.preparedBlocks.length} 組回報明細${photoNote}，核對無誤後請按「確認無誤並送出」`;
+        `共 ${draft.preparedBlocks.length} 組回報明細${photoNote}${exemptNote}，核對無誤後請按「確認無誤並送出」`;
       document.getElementById('previewModalImg').src = previewCanvas.toDataURL('image/png');
       document.getElementById('btnConfirmSubmit').disabled = false;
       document.getElementById('btnBackToEdit').disabled = false;
