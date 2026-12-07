@@ -1,0 +1,1264 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="工班進度回報" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>工班施工進度回報</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body {
+      background-color: #0b1120;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .tap-btn { transition: transform 0.1s ease, background-color 0.12s ease, border-color 0.12s ease; }
+    .tap-btn:active { transform: scale(0.97); }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .spin-loader { animation: spinSlow 1s linear infinite; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col pb-28">
+
+  <!-- 頂部極簡標題列（無任何完工率或管理資訊） -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-3">
+    <div class="max-w-2xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
+          <span class="text-lg">👷</span>
+        </div>
+        <div class="truncate">
+          <h1 class="text-base font-extrabold tracking-wide text-white truncate">工班施工進度回報</h1>
+          <p id="connSubtitle" class="text-[11px] text-slate-400 truncate">填寫送出後將進入工務待審核區</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="loadSitesFromCloud(true)" title="重新載入案場清單"
+          class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">
+          🔄
+        </button>
+        <button onclick="openApiConfigModal()" title="連線設定"
+          class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">
+          ⚙️
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="flex-1 max-w-2xl w-full mx-auto px-3 py-4 space-y-4">
+
+    <!-- 尚未設定 API 網址提示條 -->
+    <div id="noApiBanner" class="hidden rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-2.5">
+      <div class="text-sm font-bold text-amber-300">⚠️ 尚未設定工地連線網址</div>
+      <p class="text-xs text-slate-300 leading-relaxed">
+        首次使用請先貼上工務提供的 Google Apps Script 連線網址（設定一次後手機會自動記住）。
+      </p>
+      <button onclick="openApiConfigModal()"
+        class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold">
+        立即設定連線網址
+      </button>
+    </div>
+
+    <!-- 填寫表單容器 -->
+    <div id="reportFormView" class="space-y-4">
+
+      <!-- 頂部共用欄位：填寫人 + 施作日期 -->
+      <section class="rounded-2xl bg-slate-900 border border-slate-800 p-4 shadow-lg space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-white flex items-center gap-1.5">
+            <span>📝</span><span>基本回報資訊</span>
+          </h2>
+          <span class="text-[11px] text-emerald-400">自動記住填寫人與案場</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="reporterInput" class="block text-xs font-bold text-slate-300 mb-1.5">
+              填寫人／工班廠商 <span class="text-red-400">*</span>
+            </label>
+            <input type="text" id="reporterInput" placeholder="例如：王師傅 / 大明防水"
+              oninput="handleReporterInput(this.value)"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-sm font-semibold text-white" />
+          </div>
+          <div>
+            <label for="workDateInput" class="block text-xs font-bold text-slate-300 mb-1.5">
+              施作日期 <span class="text-red-400">*</span>
+            </label>
+            <input type="date" id="workDateInput"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-sm font-semibold text-white" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 可重複延伸的回報明細區塊容器 -->
+      <div id="blocksContainer" class="space-y-4">
+        <!-- 動態渲染各組回報區塊 -->
+      </div>
+
+      <!-- 「＋ 再填一筆」延伸按鈕 -->
+      <button onclick="addReportBlock()" type="button"
+        class="tap-btn w-full py-3.5 px-4 rounded-2xl border-2 border-dashed border-sky-500/50 bg-sky-500/10 hover:bg-sky-500/15 text-sky-300 text-sm font-extrabold flex items-center justify-center gap-2">
+        <span class="text-base">＋</span>
+        <span>再填一筆（沿用案場、免重填姓名）</span>
+      </button>
+
+      <!-- 底部主送出按鈕 -->
+      <div class="pt-1">
+        <button onclick="submitAllBlocks()" id="btnSubmitReport" type="button"
+          class="tap-btn w-full py-4 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-base font-extrabold shadow-xl shadow-emerald-950/50 flex items-center justify-center gap-2">
+          <span>📤</span>
+          <span id="btnSubmitLabel">送出施工進度回報</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 送出成功畫面 + 記事本風格文字圖卡 -->
+    <section id="successView" class="hidden rounded-2xl bg-slate-900 border border-emerald-500/40 p-5 shadow-2xl space-y-4">
+      <div class="text-center space-y-1.5">
+        <div class="w-14 h-14 mx-auto rounded-full bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-3xl">
+          ✅
+        </div>
+        <h2 class="text-lg font-extrabold text-white">已送出回報，待工務確認</h2>
+        <p id="successDetailText" class="text-xs text-slate-300"></p>
+      </div>
+
+      <!-- 產生的記事本風格文字圖卡預覽 -->
+      <div class="rounded-xl bg-slate-950 border border-slate-800 p-2.5 space-y-2">
+        <div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
+          <span>📋 本次進度回報文字圖卡</span>
+          <span>手機可點下載或長按圖片轉傳 LINE</span>
+        </div>
+        <img id="notepadCardPreview" src="" alt="工程進度回報文字圖片"
+          class="w-full rounded-lg border border-slate-700 shadow-lg bg-white" />
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+        <button onclick="downloadNotepadCard()" type="button"
+          class="tap-btn w-full py-3.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-extrabold flex items-center justify-center gap-1.5 shadow">
+          <span>📥</span><span>下載文字圖片（方便轉傳 LINE）</span>
+        </button>
+        <button onclick="resetForNextReport()" type="button"
+          class="tap-btn w-full py-3.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-sm font-bold flex items-center justify-center gap-1.5">
+          <span>🔄</span><span>繼續回報下一筆</span>
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 送出中載入遮罩 -->
+  <div id="loadingOverlay" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-emerald-500/40 w-full max-w-xs rounded-2xl p-6 shadow-2xl flex flex-col items-center text-center gap-3">
+      <div class="w-11 h-11 rounded-full border-4 border-slate-700 border-t-emerald-400 spin-loader"></div>
+      <div id="loadingTitle" class="text-sm font-bold text-white">正在送出回報至待審核區...</div>
+      <div id="loadingSub" class="text-xs text-slate-400">若有附照片將自動備份至雲端，請稍候</div>
+    </div>
+  </div>
+
+  <!-- 連線設定 Modal -->
+  <div id="apiConfigModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">⚙️ 工地雲端連線設定</h3>
+        <button onclick="closeApiConfigModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-300 leading-relaxed">
+        請貼上工務提供的 Google Apps Script 網址（以 <code class="text-emerald-400">/exec</code> 結尾），設定後手機會自動記住。
+      </p>
+      <input type="url" id="apiUrlInput" placeholder="https://script.google.com/macros/s/.../exec"
+        class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-emerald-500" />
+      <div class="flex justify-end gap-2 pt-1">
+        <button onclick="closeApiConfigModal()" class="px-3.5 py-2 rounded-xl bg-slate-800 text-xs text-slate-300">取消</button>
+        <button onclick="saveApiUrl()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">儲存並載入案場</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部浮動 Toast -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-full bg-slate-800 border border-slate-600 text-xs font-semibold text-white shadow-xl max-w-[90vw] text-center"></div>
+
+  <script>
+    // ==========================================
+    // 預設結構（離線或載入前降級使用；嚴格不含任何進度資料）
+    // ==========================================
+    const DEFAULT_TASKS = [
+      "外窗拆紙", "外窗施打", "外牆排煙罩", "室內窗拆紙", "落地窗拆紙",
+      "三合一門拆紙", "落地窗施打", "三合一門外施打", "三合一門內施打", "廁所窗施打",
+      "銅門施打", "浴室木門施打", "木門腳施打", "浴缸", "馬桶施打",
+      "臉盆下崁施打", "室內排煙罩", "淋浴門檻"
+    ];
+    const DEFAULT_FLOORS = ["1", "隔層", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "R"];
+
+    const EXCLUDED_SHEET_EXACT = ['標準工地範本', '工班回報待審核'];
+
+    // ==========================================
+    // 狀態管理與 localStorage 記憶
+    // ==========================================
+    let gasUrl = localStorage.getItem('facade_gas_url') || '';
+    let availableSites = []; // 僅存 { name, buildings, floors, tasks }，嚴格不存進度與備註
+    let blocks = [];
+    let nextBlockId = 1;
+    let lastNotepadDataUrl = '';
+    let lastNotepadFileName = '施工進度回報.png';
+
+    // 支援首次透過工務分享連結 ?api=... 自動寫入連線網址並清除網址列參數
+    (function bootstrapApiFromQuery() {
+      const params = new URLSearchParams(window.location.search);
+      const apiParam = (params.get('api') || '').trim();
+      if (apiParam.startsWith('https://script.google.com/')) {
+        gasUrl = apiParam;
+        localStorage.setItem('facade_gas_url', gasUrl);
+        try {
+          const cleanUrl = window.location.origin + window.location.pathname;
+          window.history.replaceState({}, document.title, cleanUrl);
+        } catch (e) {}
+      }
+    })();
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function getTodayISO() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function formatIsoToMD(isoStr) {
+      if (!isoStr || !isoStr.includes('-')) {
+        const d = new Date();
+        return `${d.getMonth() + 1}/${d.getDate()}`;
+      }
+      const parts = isoStr.split('-');
+      return `${parseInt(parts[1], 10)}/${parseInt(parts[2], 10)}`;
+    }
+
+    function formatFloorLabel(floor) {
+      const s = String(floor ?? '').trim();
+      return /^\d+$/.test(s) ? `${s}F` : s;
+    }
+
+    function isValidWorkerSiteName(name) {
+      const n = String(name || '').trim();
+      if (!n) return false;
+      if (n.includes('缺失')) return false;
+      if (EXCLUDED_SHEET_EXACT.includes(n)) return false;
+      return true;
+    }
+
+    // 篩選與剝離隱私欄位：只保留結構，絕不保留 data/備註/完成率
+    function sanitizeSitesForWorker(rawSites) {
+      if (!Array.isArray(rawSites)) return [];
+      return rawSites
+        .filter(s => s && isValidWorkerSiteName(s.name))
+        .map(s => ({
+          name: String(s.name).trim(),
+          buildings: Array.isArray(s.buildings) && s.buildings.length > 0 ? s.buildings : ['A棟', 'B棟'],
+          floors: Array.isArray(s.floors) && s.floors.length > 0 ? s.floors : [...DEFAULT_FLOORS],
+          tasks: Array.isArray(s.tasks) && s.tasks.length > 0 ? s.tasks : [...DEFAULT_TASKS]
+        }));
+    }
+
+    // 從本機快取讀出純結構（若完全沒網路時仍可先顯示清單）
+    function loadCachedSiteStructures() {
+      try {
+        const raw = JSON.parse(localStorage.getItem('worker_sites_structure_v1') || 'null');
+        if (Array.isArray(raw) && raw.length > 0) return sanitizeSitesForWorker(raw);
+      } catch (e) {}
+      try {
+        const mainRaw = JSON.parse(localStorage.getItem('facade_sites_v2') || 'null');
+        if (Array.isArray(mainRaw) && mainRaw.length > 0) return sanitizeSitesForWorker(mainRaw);
+      } catch (e) {}
+      return [{
+        name: '櫻花中山之櫻',
+        buildings: ['A棟', 'B棟', 'C棟'],
+        floors: [...DEFAULT_FLOORS],
+        tasks: [...DEFAULT_TASKS]
+      }];
+    }
+
+    function getSiteByName(name) {
+      return availableSites.find(s => s.name === name) || availableSites[0] || null;
+    }
+
+    function handleReporterInput(val) {
+      localStorage.setItem('worker_report_name', val.trim());
+    }
+
+    // ==========================================
+    // 連續樓層整理工具（由高到低整理，例如 5~2F）
+    // ==========================================
+    function formatCompactFloors(selectedFloors, siteFloors) {
+      if (!Array.isArray(selectedFloors) || selectedFloors.length === 0) return '';
+      const order = Array.isArray(siteFloors) && siteFloors.length > 0 ? siteFloors : DEFAULT_FLOORS;
+      const unique = [...new Set(selectedFloors.map(f => String(f)))];
+
+      // 依案場樓層順序由高樓層往低樓層排列（index 大到小）
+      unique.sort((a, b) => {
+        const ia = order.indexOf(a);
+        const ib = order.indexOf(b);
+        if (ia >= 0 && ib >= 0) return ib - ia;
+        const na = parseInt(a, 10), nb = parseInt(b, 10);
+        if (!isNaN(na) && !isNaN(nb)) return nb - na;
+        return b.localeCompare(a);
+      });
+
+      const tokens = [];
+      let i = 0;
+      while (i < unique.length) {
+        const cur = unique[i];
+        if (!/^\d+$/.test(cur)) {
+          tokens.push(cur);
+          i++;
+          continue;
+        }
+        // 純數字嘗試向後合併連續遞減（例如 5, 4, 3, 2 -> 5~2F）
+        const startNum = parseInt(cur, 10);
+        let endNum = startNum;
+        let j = i + 1;
+        while (j < unique.length && /^\d+$/.test(unique[j]) && parseInt(unique[j], 10) === endNum - 1) {
+          endNum = parseInt(unique[j], 10);
+          j++;
+        }
+        if (startNum !== endNum) {
+          tokens.push(`${startNum}~${endNum}F`);
+        } else {
+          tokens.push(`${startNum}F`);
+        }
+        i = j;
+      }
+      return tokens.join('、');
+    }
+
+    // ==========================================
+    // 雲端載入有效案場結構
+    // ==========================================
+    async function loadSitesFromCloud(manual = false) {
+      const subtitle = document.getElementById('connSubtitle');
+      const noApiBanner = document.getElementById('noApiBanner');
+
+      if (!gasUrl) {
+        noApiBanner.classList.remove('hidden');
+        subtitle.textContent = '尚未設定連線網址（請點右上角 ⚙️ 設定）';
+        return;
+      }
+      noApiBanner.classList.add('hidden');
+      subtitle.textContent = '正在同步最新案場與工項清單...';
+
+      try {
+        // 優先呼叫隱私隔離版 getWorkerSites，若後端尚未更新則自動降級 getAll 並於前端剝離進度資料
+        let json = null;
+        try {
+          const resWorker = await fetch(`${gasUrl}?action=getWorkerSites`);
+          const parsed = await resWorker.json();
+          if (parsed && parsed.status === 'ok' && Array.isArray(parsed.sites) && parsed.sites.length > 0) {
+            json = parsed;
+          }
+        } catch (e) {}
+
+        if (!json) {
+          const resAll = await fetch(`${gasUrl}?action=getAll`);
+          const parsedAll = await resAll.json();
+          if (parsedAll && parsedAll.status === 'ok' && Array.isArray(parsedAll.sites)) {
+            json = parsedAll;
+          }
+        }
+
+        if (json && Array.isArray(json.sites)) {
+          const sanitized = sanitizeSitesForWorker(json.sites);
+          if (sanitized.length > 0) {
+            availableSites = sanitized;
+            localStorage.setItem('worker_sites_structure_v1', JSON.stringify(availableSites));
+            syncBlocksWithAvailableSites();
+            renderBlocks();
+            subtitle.textContent = `已連線（共 ${availableSites.length} 個案場，送出後由工務審核）`;
+            if (manual) showToast('✅ 已更新最新案場與工項清單');
+            return;
+          }
+        }
+        subtitle.textContent = '使用本機快取案場清單';
+        if (manual) showToast('⚠️ 未讀取到雲端案場，維持目前清單');
+      } catch (err) {
+        console.error(err);
+        subtitle.textContent = '連線失敗，目前使用本機快取清單';
+        if (manual) showToast('❌ 無法連線至雲端，請檢查網路或網址');
+      }
+    }
+
+    function syncBlocksWithAvailableSites() {
+      blocks.forEach(block => {
+        const site = availableSites.find(s => s.name === block.siteName) || availableSites[0];
+        if (!site) return;
+        if (block.siteName !== site.name) {
+          block.siteName = site.name;
+          block.building = site.buildings[0] || '';
+          block.floors = [];
+          block.tasks = [];
+          block.rangeStart = site.floors[site.floors.length - 1] || '';
+          block.rangeEnd = site.floors[0] || '';
+        } else {
+          if (!site.buildings.includes(block.building)) {
+            block.building = site.buildings[0] || '';
+          }
+          block.floors = block.floors.filter(f => site.floors.includes(f));
+          block.tasks = block.tasks.filter(t => site.tasks.includes(t));
+          if (!site.floors.includes(block.rangeStart)) block.rangeStart = site.floors[site.floors.length - 1] || '';
+          if (!site.floors.includes(block.rangeEnd)) block.rangeEnd = site.floors[0] || '';
+        }
+      });
+    }
+
+    // ==========================================
+    // 多區塊表單狀態操作
+    // ==========================================
+    function createEmptyBlock(inheritSiteName) {
+      const rememberedSite = localStorage.getItem('worker_report_last_site') || '';
+      const chosenSite = availableSites.find(s => s.name === inheritSiteName)
+        || availableSites.find(s => s.name === rememberedSite)
+        || availableSites[0];
+      const floors = chosenSite?.floors || DEFAULT_FLOORS;
+
+      return {
+        id: nextBlockId++,
+        siteName: chosenSite?.name || '',
+        building: chosenSite?.buildings?.[0] || 'A棟',
+        floors: [],
+        rangeStart: floors[floors.length - 1] || 'R',
+        rangeEnd: floors[0] || '1',
+        tasks: [],
+        otherTask: '',
+        status: 'done',
+        note: '',
+        photoBase64: '',
+        photoPreviewUrl: '',
+        photoInfoText: ''
+      };
+    }
+
+    function addReportBlock() {
+      const prev = blocks[blocks.length - 1];
+      const newBlock = createEmptyBlock(prev?.siteName || '');
+      blocks.push(newBlock);
+      renderBlocks();
+      setTimeout(() => {
+        const el = document.getElementById(`block-card-${newBlock.id}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+
+    function removeReportBlock(blockId) {
+      if (blocks.length <= 1) return;
+      blocks = blocks.filter(b => b.id !== blockId);
+      renderBlocks();
+    }
+
+    function selectBlockSite(blockId, siteName) {
+      const block = blocks.find(b => b.id === blockId);
+      const site = availableSites.find(s => s.name === siteName);
+      if (!block || !site) return;
+
+      block.siteName = site.name;
+      block.building = site.buildings[0] || '';
+      block.floors = [];
+      block.tasks = [];
+      block.rangeStart = site.floors[site.floors.length - 1] || '';
+      block.rangeEnd = site.floors[0] || '';
+      localStorage.setItem('worker_report_last_site', site.name);
+      renderBlocks();
+    }
+
+    function selectBlockBuilding(blockId, bldg) {
+      const block = blocks.find(b => b.id === blockId);
+      if (!block) return;
+      block.building = bldg;
+      renderBlocks();
+    }
+
+    function toggleBlockFloor(blockId, floor) {
+      const block = blocks.find(b => b.id === blockId);
+      if (!block) return;
+      const idx = block.floors.indexOf(floor);
+      if (idx >= 0) {
+        block.floors.splice(idx, 1);
+      } else {
+        block.floors.push(floor);
+      }
+      renderBlocks();
+    }
+
+    function updateBlockRangeSelect(blockId, which, val) {
+      const block = blocks.find(b => b.id === blockId);
+      if (!block) return;
+      block[which] = val;
+    }
+
+    function applyBlockFloorRange(blockId) {
+      const block = blocks.find(b => b.id === blockId);
+      if (!block) return;
+      const site = getSiteByName(block.siteName);
+      const floors = site?.floors || DEFAULT_FLOORS;
+      const idxA = floors.indexOf(block.rangeStart);
+      const idxB = floors.indexOf(block.rangeEnd);
+      if (idxA < 0 || idxB < 0) return;
+
+      const lo = Math.min(idxA, idxB);
+      const hi = Math.max(idxA, idxB);
+      for (let i = lo; i <= hi; i++) {
+        if (!block.floors.includes(floors[i])) {
+          block.floors.push(floors[i]);
+        }
+      }
+      renderBlocks();
+      showToast(`✅ 已選取 ${formatCompactFloors(block.floors, floors)}`);
+    }
+
+    function clearBlockFloors(blockId) {
+      const block = blocks.find(b => b.id === blockId);
+      if (!block) return;
+      block.floors = [];
+      renderBlocks();
+    }
+
+    function toggleBlockTask(blockId, task) {
+      const block = blocks.find(b => b.id === blockId);
+      if (!block) return;
+      const idx = block.tasks.indexOf(task);
+      if (idx >= 0) {
+        block.tasks.splice(idx, 1);
+      } else {
+        block.tasks.push(task);
+      }
+      renderBlocks();
+    }
+
+    function updateBlockField(blockId, field, value) {
+      const block = blocks.find(b => b.id === blockId);
+      if (!block) return;
+      block[field] = value;
+      if (field === 'status') {
+        renderBlocks();
+      }
+    }
+
+    // 前端自動壓縮圖片至長邊 2048px、JPEG 品質 0.85
+    function compressImageToJpegBase64(file, maxSide = 2048, quality = 0.85) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('讀取圖片失敗'));
+        reader.onload = e => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('圖片格式無法解析'));
+          img.onload = () => {
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            const longest = Math.max(w, h);
+            if (longest > maxSide) {
+              const ratio = maxSide / longest;
+              w = Math.round(w * ratio);
+              h = Math.round(h * ratio);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            const base64 = dataUrl.split(',')[1] || '';
+            const sizeKB = Math.round((base64.length * 3) / 4 / 1024);
+            resolve({ base64, dataUrl, width: w, height: h, sizeKB });
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleBlockPhotoSelected(blockId, event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const block = blocks.find(b => b.id === blockId);
+      if (!block) return;
+
+      try {
+        showToast('正在壓縮現場照片（2048px JPEG）...');
+        const compressed = await compressImageToJpegBase64(file, 2048, 0.85);
+        block.photoBase64 = compressed.base64;
+        block.photoPreviewUrl = compressed.dataUrl;
+        block.photoInfoText = `${compressed.width}×${compressed.height}（約 ${compressed.sizeKB} KB）`;
+        renderBlocks();
+        showToast(`✅ 照片已壓縮就緒（約 ${compressed.sizeKB} KB）`);
+      } catch (err) {
+        console.error(err);
+        showToast(`❌ 照片處理失敗：${err.message || '請重新選取'}`);
+      } finally {
+        event.target.value = '';
+      }
+    }
+
+    function removeBlockPhoto(blockId) {
+      const block = blocks.find(b => b.id === blockId);
+      if (!block) return;
+      block.photoBase64 = '';
+      block.photoPreviewUrl = '';
+      block.photoInfoText = '';
+      renderBlocks();
+    }
+
+    // ==========================================
+    // 渲染所有回報區塊
+    // ==========================================
+    function renderBlocks() {
+      const container = document.getElementById('blocksContainer');
+      const statusOptions = [
+        { val: 'done', label: '🟢 已完工', activeCls: 'bg-[#00FF00] border-emerald-300 text-slate-950 font-extrabold shadow' },
+        { val: 'partial', label: '🟡 僅做一半', activeCls: 'bg-[#FFD700] border-amber-200 text-slate-950 font-extrabold shadow' },
+        { val: 'issue', label: '🔴 缺料待修', activeCls: 'bg-[#FF5252] border-red-300 text-white font-extrabold shadow' }
+      ];
+
+      container.innerHTML = blocks.map((block, bIdx) => {
+        const site = getSiteByName(block.siteName);
+        const buildings = site?.buildings || ['A棟', 'B棟'];
+        const floors = site?.floors || DEFAULT_FLOORS;
+        const reversedFloors = [...floors].reverse(); // 由上往下顯示方便工班直覺點選
+        const tasks = site?.tasks || DEFAULT_TASKS;
+        const compactFloorText = formatCompactFloors(block.floors, floors);
+
+        return `
+          <section id="block-card-${block.id}" class="rounded-2xl bg-slate-900 border border-slate-800 p-4 shadow-lg space-y-4">
+            <!-- 區塊標題與刪除 -->
+            <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+              <div class="flex items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-extrabold">
+                  第 ${bIdx + 1} 筆回報
+                </span>
+                <span class="text-xs text-slate-400 truncate">${escapeHtml(block.siteName || '請選擇案場')}</span>
+              </div>
+              ${blocks.length > 1 ? `
+                <button onclick="removeReportBlock(${block.id})" type="button"
+                  class="px-2.5 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 text-xs font-bold">
+                  ✕ 刪除此筆
+                </button>
+              ` : ''}
+            </div>
+
+            <!-- 1. 選擇工地案場（大型觸控按鈕） -->
+            <div class="space-y-2">
+              <label class="block text-xs font-bold text-slate-300">
+                1. 選擇工地案場 <span class="text-red-400">*</span>
+              </label>
+              <div class="grid grid-cols-2 gap-2">
+                ${availableSites.map(s => {
+                  const active = s.name === block.siteName;
+                  return `
+                    <button type="button" onclick="selectBlockSite(${block.id}, '${escapeHtml(s.name)}')"
+                      class="tap-btn min-h-[46px] px-3 py-2.5 rounded-xl border text-sm font-bold text-center leading-tight ${
+                        active
+                          ? 'bg-emerald-500 border-emerald-300 text-slate-950 shadow-md'
+                          : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-800'
+                      }">
+                      ${escapeHtml(s.name)}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- 2. 棟別單選 -->
+            <div class="space-y-2">
+              <label class="block text-xs font-bold text-slate-300">
+                2. 選擇棟別（單選） <span class="text-red-400">*</span>
+              </label>
+              <div class="flex flex-wrap gap-2">
+                ${buildings.map(b => {
+                  const active = b === block.building;
+                  return `
+                    <button type="button" onclick="selectBlockBuilding(${block.id}, '${escapeHtml(b)}')"
+                      class="tap-btn min-w-[76px] min-h-[42px] px-4 py-2 rounded-xl border text-sm font-extrabold ${
+                        active
+                          ? 'bg-sky-500 border-sky-300 text-slate-950 shadow'
+                          : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                      }">
+                      ${escapeHtml(b)}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- 3. 樓層選擇（支援起訖範圍快選 + 逐層多選） -->
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-1">
+                <label class="text-xs font-bold text-slate-300">
+                  3. 選擇樓層（可範圍快選或逐層多選） <span class="text-red-400">*</span>
+                </label>
+                ${block.floors.length > 0 ? `
+                  <span class="text-xs font-bold text-emerald-400">
+                    已選 ${block.floors.length} 層：${escapeHtml(compactFloorText)}
+                  </span>
+                ` : '<span class="text-[11px] text-slate-500">尚未選擇樓層</span>'}
+              </div>
+
+              <!-- 起訖樓層範圍快選列 -->
+              <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 flex flex-wrap items-center gap-2 text-xs">
+                <span class="text-slate-400 font-semibold shrink-0">範圍快選：</span>
+                <select onchange="updateBlockRangeSelect(${block.id}, 'rangeStart', this.value)"
+                  class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-bold">
+                  ${reversedFloors.map(f => `<option value="${escapeHtml(f)}" ${f === block.rangeStart ? 'selected' : ''}>${escapeHtml(formatFloorLabel(f))}</option>`).join('')}
+                </select>
+                <span class="text-slate-400">到</span>
+                <select onchange="updateBlockRangeSelect(${block.id}, 'rangeEnd', this.value)"
+                  class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-bold">
+                  ${reversedFloors.map(f => `<option value="${escapeHtml(f)}" ${f === block.rangeEnd ? 'selected' : ''}>${escapeHtml(formatFloorLabel(f))}</option>`).join('')}
+                </select>
+                <button type="button" onclick="applyBlockFloorRange(${block.id})"
+                  class="tap-btn px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">
+                  套用區間
+                </button>
+                ${block.floors.length > 0 ? `
+                  <button type="button" onclick="clearBlockFloors(${block.id})"
+                    class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
+                    清除
+                  </button>
+                ` : ''}
+              </div>
+
+              <!-- 逐層多選按鈕格線 -->
+              <div class="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                ${reversedFloors.map(f => {
+                  const selected = block.floors.includes(f);
+                  return `
+                    <button type="button" onclick="toggleBlockFloor(${block.id}, '${escapeHtml(f)}')"
+                      class="tap-btn min-h-[40px] px-2 py-2 rounded-xl border text-xs font-mono font-bold ${
+                        selected
+                          ? 'bg-emerald-500 border-emerald-300 text-slate-950 shadow-sm'
+                          : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'
+                      }">
+                      ${escapeHtml(formatFloorLabel(f))}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- 4. 施工工項多選按鈕 + 「其他」輸入框 -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label class="text-xs font-bold text-slate-300">
+                  4. 施工工項（可複選多個項目） <span class="text-red-400">*</span>
+                </label>
+                <span class="text-[11px] text-sky-400 font-semibold">已選 ${block.tasks.length} 項</span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                ${tasks.map(t => {
+                  const selected = block.tasks.includes(t);
+                  return `
+                    <button type="button" onclick="toggleBlockTask(${block.id}, '${escapeHtml(t)}')"
+                      class="tap-btn min-h-[42px] px-2.5 py-2 rounded-xl border text-xs font-bold text-left flex items-center justify-between gap-1 ${
+                        selected
+                          ? 'bg-sky-500 border-sky-300 text-slate-950 shadow-sm'
+                          : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
+                      }">
+                      <span class="leading-tight">${escapeHtml(t)}</span>
+                      <span class="shrink-0 text-xs">${selected ? '✓' : ''}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              <div class="pt-1">
+                <input type="text" value="${escapeHtml(block.otherTask)}"
+                  oninput="updateBlockField(${block.id}, 'otherTask', this.value)"
+                  placeholder="其他工項（若清單沒有請填寫，多項可用頓號、隔開）"
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-xs text-white" />
+              </div>
+            </div>
+
+            <!-- 5. 施工狀態 -->
+            <div class="space-y-2">
+              <label class="block text-xs font-bold text-slate-300">
+                5. 施工狀態 <span class="text-red-400">*</span>
+              </label>
+              <div class="grid grid-cols-3 gap-2">
+                ${statusOptions.map(opt => {
+                  const active = block.status === opt.val;
+                  return `
+                    <button type="button" onclick="updateBlockField(${block.id}, 'status', '${opt.val}')"
+                      class="tap-btn min-h-[44px] px-2 py-2.5 rounded-xl border text-xs sm:text-sm ${
+                        active ? opt.activeCls : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 font-semibold'
+                      }">
+                      ${opt.label}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- 6. 補充備註 -->
+            <div class="space-y-1.5">
+              <label class="block text-xs font-bold text-slate-300">6. 補充備註（選填）</label>
+              <input type="text" value="${escapeHtml(block.note)}"
+                oninput="updateBlockField(${block.id}, 'note', this.value)"
+                placeholder="例如：缺A2戶、陽台補打、現場待修說明"
+                class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-xs text-white" />
+            </div>
+
+            <!-- 7. 現場拍照 / 上傳照片（選填，2048px JPEG 0.85） -->
+            <div class="space-y-2">
+              <label class="block text-xs font-bold text-slate-300">7. 現場拍照／上傳照片（選填）</label>
+              <div class="flex items-center gap-2.5">
+                <label class="tap-btn cursor-pointer px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-100 inline-flex items-center gap-1.5">
+                  <span>📷</span>
+                  <span>${block.photoBase64 ? '更換照片' : '拍照／選擇照片'}</span>
+                  <input type="file" accept="image/*" onchange="handleBlockPhotoSelected(${block.id}, event)" class="hidden" />
+                </label>
+                ${block.photoBase64 ? `
+                  <button type="button" onclick="removeBlockPhoto(${block.id})"
+                    class="px-3 py-2 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-xs font-bold">
+                    移除
+                  </button>
+                ` : '<span class="text-[11px] text-slate-500">自動壓縮上傳至雲端備份</span>'}
+              </div>
+              ${block.photoPreviewUrl ? `
+                <div class="flex items-center gap-3 p-2 rounded-xl bg-slate-950 border border-slate-800">
+                  <img src="${block.photoPreviewUrl}" alt="現場照片預覽" class="w-16 h-16 object-cover rounded-lg border border-slate-700 shrink-0" />
+                  <div class="text-xs text-emerald-400 font-semibold">${escapeHtml(block.photoInfoText || '照片已就緒')}</div>
+                </div>
+              ` : ''}
+            </div>
+          </section>
+        `;
+      }).join('');
+
+      document.getElementById('btnSubmitLabel').textContent = blocks.length > 1
+        ? `送出全部 ${blocks.length} 筆施工進度回報`
+        : '送出施工進度回報';
+    }
+
+    // ==========================================
+    // 送出回報至後端待審核區（submitWorkerReport）
+    // ==========================================
+    function getStatusLabel(status) {
+      if (status === 'done') return '已完工';
+      if (status === 'partial') return '僅做一半';
+      if (status === 'issue') return '缺料待修';
+      return '未施作';
+    }
+
+    function setLoading(show, title = '', sub = '') {
+      const el = document.getElementById('loadingOverlay');
+      if (show) {
+        document.getElementById('loadingTitle').textContent = title || '正在送出回報至待審核區...';
+        document.getElementById('loadingSub').textContent = sub || '請稍候，切勿關閉頁面';
+        el.classList.remove('hidden');
+      } else {
+        el.classList.add('hidden');
+      }
+    }
+
+    async function submitAllBlocks() {
+      if (!gasUrl) {
+        showToast('⚠️ 請先設定工地連線網址');
+        openApiConfigModal();
+        return;
+      }
+
+      const reporter = document.getElementById('reporterInput').value.trim();
+      const workDateIso = document.getElementById('workDateInput').value || getTodayISO();
+      const workDateMD = formatIsoToMD(workDateIso);
+
+      if (!reporter) {
+        showToast('⚠️ 請輸入「填寫人／工班廠商」');
+        document.getElementById('reporterInput').focus();
+        return;
+      }
+
+      // 驗證每個區塊並整理送出格式
+      const preparedBlocks = [];
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i];
+        const extraTasks = String(b.otherTask || '')
+          .split(/[、,，\n]+/)
+          .map(s => s.trim())
+          .filter(Boolean);
+        const allTasks = [...new Set([...b.tasks, ...extraTasks])];
+
+        if (!b.siteName) {
+          showToast(`⚠️ 第 ${i + 1} 筆請選擇工地案場`);
+          return;
+        }
+        if (!b.building) {
+          showToast(`⚠️ 第 ${i + 1} 筆請選擇棟別`);
+          return;
+        }
+        if (!b.floors || b.floors.length === 0) {
+          showToast(`⚠️ 第 ${i + 1} 筆請至少選擇一個樓層`);
+          return;
+        }
+        if (allTasks.length === 0) {
+          showToast(`⚠️ 第 ${i + 1} 筆請至少勾選一項施工工項或填寫「其他」`);
+          return;
+        }
+
+        const site = getSiteByName(b.siteName);
+        const siteFloors = site?.floors || DEFAULT_FLOORS;
+        // 依高樓層到低樓層排序送出
+        const orderedFloors = [...b.floors].sort((a, c) => {
+          const ia = siteFloors.indexOf(a);
+          const ic = siteFloors.indexOf(c);
+          if (ia >= 0 && ic >= 0) return ic - ia;
+          return 0;
+        });
+
+        preparedBlocks.push({
+          siteName: b.siteName,
+          building: b.building,
+          floors: orderedFloors,
+          floorSummary: formatCompactFloors(orderedFloors, siteFloors),
+          tasks: allTasks,
+          status: b.status || 'done',
+          note: String(b.note || '').trim(),
+          imageBase64: b.photoBase64 || '',
+          mimeType: b.photoBase64 ? 'image/jpeg' : ''
+        });
+      }
+
+      localStorage.setItem('worker_report_name', reporter);
+      if (preparedBlocks[0]?.siteName) {
+        localStorage.setItem('worker_report_last_site', preparedBlocks[0].siteName);
+      }
+
+      const btn = document.getElementById('btnSubmitReport');
+      btn.disabled = true;
+      setLoading(
+        true,
+        '正在送出回報至待審核區...',
+        preparedBlocks.some(b => b.imageBase64) ? '正在同步備份現場照片至 Google 雲端，請稍候...' : '寫入工班回報待審核表中...'
+      );
+
+      try {
+        const res = await fetch(gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          redirect: 'follow',
+          body: JSON.stringify({
+            action: 'submitWorkerReport',
+            reporter,
+            workDate: workDateMD,
+            blocks: preparedBlocks
+          })
+        });
+
+        const rawText = await res.text();
+        let json;
+        try {
+          json = JSON.parse(rawText);
+        } catch (parseErr) {
+          throw new Error('後端尚未更新 submitWorkerReport，請聯繫工務更新 Apps Script 部署版本');
+        }
+
+        if (json.status !== 'ok') {
+          throw new Error(json.message || '送出失敗，請稍後再試');
+        }
+
+        // 前端 HTML5 Canvas 繪製高解析記事本風格文字圖卡
+        const cardDataUrl = generateWorkerNotepadCard({
+          title: '工程施工進度回報單',
+          workDate: workDateMD,
+          reporter,
+          blocks: preparedBlocks
+        });
+        lastNotepadDataUrl = cardDataUrl;
+        const safeSite = (preparedBlocks[0]?.siteName || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
+        lastNotepadFileName = `進度回報_${workDateMD.replace('/', '-')}_${safeSite}_${reporter}.png`;
+
+        document.getElementById('notepadCardPreview').src = cardDataUrl;
+        const totalRows = json.insertedCount || preparedBlocks.reduce((acc, b) => acc + b.floors.length * b.tasks.length, 0);
+        document.getElementById('successDetailText').textContent =
+          `填寫人：${reporter}　｜　施作日期：${workDateMD}　｜　共送出 ${preparedBlocks.length} 組（${totalRows} 筆明細）`;
+
+        setLoading(false);
+        document.getElementById('reportFormView').classList.add('hidden');
+        document.getElementById('successView').classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        showToast('✅ 已送出回報，待工務確認');
+      } catch (err) {
+        console.error(err);
+        setLoading(false);
+        showToast(`❌ ${err.message || '送出失敗，請檢查網路連線'}`);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // ==========================================
+    // HTML5 Canvas 繪製高解析度、白底黑字「記事本風格文字圖卡」
+    // ==========================================
+    function wrapCanvasText(ctx, text, maxWidth) {
+      const lines = [];
+      let current = '';
+      for (const ch of String(text || '')) {
+        const test = current + ch;
+        if (ctx.measureText(test).width > maxWidth && current) {
+          lines.push(current);
+          current = ch;
+        } else {
+          current = test;
+        }
+      }
+      if (current) lines.push(current);
+      return lines.length > 0 ? lines : [''];
+    }
+
+    function generateWorkerNotepadCard({ title, workDate, reporter, blocks: cardBlocks }) {
+      const width = 1080;
+      const padX = 72;
+      const contentWidth = width - padX * 2;
+      const fontFamily = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
+
+      // 先建立量測用 canvas 計算總高度
+      const measureCanvas = document.createElement('canvas');
+      const mCtx = measureCanvas.getContext('2d');
+
+      // 依案場分組
+      const groupedBySite = [];
+      const siteMap = new Map();
+      cardBlocks.forEach(b => {
+        if (!siteMap.has(b.siteName)) {
+          const entry = { siteName: b.siteName, entries: [] };
+          siteMap.set(b.siteName, entry);
+          groupedBySite.push(entry);
+        }
+        siteMap.get(b.siteName).entries.push(b);
+      });
+
+      const drawOps = [];
+      let y = 84;
+
+      // 標題區
+      drawOps.push({ type: 'header', y, title, workDate, reporter });
+      y += 172;
+
+      groupedBySite.forEach(group => {
+        drawOps.push({ type: 'siteHeader', y, text: `【${group.siteName}】` });
+        y += 66;
+
+        group.entries.forEach(entry => {
+          const statusLabel = getStatusLabel(entry.status);
+          const taskText = entry.tasks.join('、');
+          const mainLine = `${entry.building}　${entry.floorSummary}　｜　${taskText}`;
+
+          mCtx.font = `700 34px ${fontFamily}`;
+          const mainLines = wrapCanvasText(mCtx, mainLine, contentWidth - 40);
+          let noteLines = [];
+          if (entry.note) {
+            mCtx.font = `500 28px ${fontFamily}`;
+            noteLines = wrapCanvasText(mCtx, `備註：${entry.note}`, contentWidth - 48);
+          }
+
+          drawOps.push({
+            type: 'item',
+            y,
+            lines: mainLines,
+            status: entry.status,
+            statusLabel,
+            noteLines
+          });
+
+          y += mainLines.length * 48 + 54;
+          if (noteLines.length > 0) {
+            y += noteLines.length * 40 + 10;
+          }
+          y += 22;
+        });
+
+        y += 22;
+      });
+
+      const now = new Date();
+      const nowStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      drawOps.push({ type: 'footer', y: y + 16, text: `回報時間：${nowStr}　｜　工地施工進度看板` });
+      const totalHeight = Math.max(y + 110, 520);
+
+      // 正式繪製高解析白底黑字記事本風格圖卡
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = totalHeight;
+      const ctx = canvas.getContext('2d');
+
+      // 純白紙張底色 + 頂部色條
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, totalHeight);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, width, 18);
+
+      // 外框細節
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(20, 34, width - 40, totalHeight - 54);
+
+      drawOps.forEach(op => {
+        if (op.type === 'header') {
+          ctx.fillStyle = '#0f172a';
+          ctx.font = `900 48px ${fontFamily}`;
+          ctx.fillText(op.title, padX, op.y + 38);
+
+          ctx.fillStyle = '#334155';
+          ctx.font = `700 32px ${fontFamily}`;
+          ctx.fillText(`施作日期：${op.workDate}　　填寫人：${op.reporter}`, padX, op.y + 102);
+
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(padX, op.y + 132);
+          ctx.lineTo(width - padX, op.y + 132);
+          ctx.stroke();
+        } else if (op.type === 'siteHeader') {
+          ctx.fillStyle = '#f1f5f9';
+          ctx.fillRect(padX, op.y - 6, contentWidth, 52);
+          ctx.fillStyle = '#0f172a';
+          ctx.font = `900 36px ${fontFamily}`;
+          ctx.fillText(op.text, padX + 14, op.y + 32);
+        } else if (op.type === 'item') {
+          ctx.fillStyle = '#111827';
+          ctx.font = `700 34px ${fontFamily}`;
+          op.lines.forEach((line, idx) => {
+            const prefix = idx === 0 ? '• ' : '  ';
+            ctx.fillText(prefix + line, padX + 8, op.y + 34 + idx * 48);
+          });
+
+          const badgeY = op.y + 34 + (op.lines.length - 1) * 48 + 44;
+          const statusColor = op.status === 'done' ? '#15803d' : op.status === 'partial' ? '#b45309' : '#dc2626';
+          ctx.fillStyle = statusColor;
+          ctx.font = `800 30px ${fontFamily}`;
+          ctx.fillText(`狀態：${op.statusLabel}`, padX + 38, badgeY);
+
+          let bottomY = badgeY;
+          if (op.noteLines && op.noteLines.length > 0) {
+            ctx.fillStyle = '#475569';
+            ctx.font = `500 28px ${fontFamily}`;
+            op.noteLines.forEach((line, idx) => {
+              const ny = badgeY + 42 + idx * 40;
+              ctx.fillText(line, padX + 38, ny);
+              bottomY = ny;
+            });
+          }
+
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(padX, bottomY + 24);
+          ctx.lineTo(width - padX, bottomY + 24);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (op.type === 'footer') {
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(padX, op.y - 26);
+          ctx.lineTo(width - padX, op.y - 26);
+          ctx.stroke();
+
+          ctx.fillStyle = '#64748b';
+          ctx.font = `500 24px ${fontFamily}`;
+          ctx.fillText(op.text, padX, op.y + 12);
+        }
+      });
+
+      return canvas.toDataURL('image/png');
+    }
+
+    function downloadNotepadCard() {
+      if (!lastNotepadDataUrl) return;
+      const a = document.createElement('a');
+      a.href = lastNotepadDataUrl;
+      a.download = lastNotepadFileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast('📥 已觸發圖片下載（若 iPhone 未自動儲存，請長按圖片存檔）');
+    }
+
+    function resetForNextReport() {
+      const lastSite = localStorage.getItem('worker_report_last_site') || '';
+      blocks = [createEmptyBlock(lastSite)];
+      renderBlocks();
+      document.getElementById('successView').classList.add('hidden');
+      document.getElementById('reportFormView').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // ==========================================
+    // 連線設定 Modal
+    // ==========================================
+    function openApiConfigModal() {
+      document.getElementById('apiUrlInput').value = gasUrl;
+      document.getElementById('apiConfigModal').classList.remove('hidden');
+    }
+    function closeApiConfigModal() {
+      document.getElementById('apiConfigModal').classList.add('hidden');
+    }
+    function saveApiUrl() {
+      const val = document.getElementById('apiUrlInput').value.trim();
+      if (!val.startsWith('https://script.google.com/')) {
+        showToast('⚠️ 請輸入正確的 Google Apps Script 網址');
+        return;
+      }
+      gasUrl = val;
+      localStorage.setItem('facade_gas_url', gasUrl);
+      closeApiConfigModal();
+      loadSitesFromCloud(true);
+    }
+
+    // ==========================================
+    // 初始化與 Service Worker 註冊
+    // ==========================================
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    (function initPage() {
+      document.getElementById('reporterInput').value = localStorage.getItem('worker_report_name') || '';
+      document.getElementById('workDateInput').value = getTodayISO();
+
+      availableSites = loadCachedSiteStructures();
+      blocks = [createEmptyBlock(localStorage.getItem('worker_report_last_site') || '')];
+      renderBlocks();
+
+      loadSitesFromCloud(false);
+    })();
+  </script>
+</body>
+</html>

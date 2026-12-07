@@ -12,12 +12,14 @@
 
 目前 `site-tracker` 是一個**純前端單頁式 PWA（Progressive Web App）**，無建置工具（無 bundler），直接以原生 HTML / Vanilla JS 搭配 Tailwind CSS CDN 運作：
 
-| 檔案 | 大小 / 行數 | 用途說明 |
-| :--- | :--- | :--- |
-| `index.html` | 782 行（~36.9 KB） | 主程式入口，包含完整 UI 結構、內嵌樣式、Tailwind CDN、所有狀態管理、立面渲染、互動 Modal 與 Google Apps Script 雙向同步邏輯 |
-| `manifest.json` | 18 行 | PWA 應用程式設定檔（名稱、獨立全螢幕模式、直向鎖定、主題色與圖示） |
-| `sw.js` | 31 行 | PWA Service Worker，負責靜態資源預快取與 Network-First 離線降級機制 |
-| `icon.svg` | 19 行 | 512×512 向量應用程式圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
+| 檔案 | 用途說明 |
+| :--- | :--- |
+| `index.html` | 工務端主看板 SPA（立面色塊看板、待審核回報中心、AI 截圖辨識防呆清單、核准文字圖卡產生器） |
+| `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、可擴充多筆回報、記事本文字圖卡下載） |
+| `manifest.json` | PWA 應用程式設定檔（名稱、獨立全螢幕模式、直向鎖定、主題色與圖示） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v3`，納管 `index.html` 與 `report.html`） |
+| `icon.svg` | 512×512 向量應用程式圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
+| `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
 
 ---
 
@@ -134,8 +136,8 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v2'`（原 `v1`，已於截圖上傳功能更新時遞增）。
-- **預快取清單（`ASSETS`）**：`['./', './index.html', './manifest.json', './icon.svg']`。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v3'`（納入 `./report.html`）。
+- **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './manifest.json', './icon.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
   - `activate`：刪除所有名稱不等於 `CACHE_NAME` 的舊快取，並呼叫 `self.clients.claim()` 立即控制已開啟頁面。
@@ -266,7 +268,7 @@
 
 ### 5.6 雲端截圖備份與 AI 辨識 API（前端 → Google Apps Script → Drive + Gemini）
 - **函式**：`handleProgressImageSelected(event)`
-- **前端壓縮**：使用 Canvas 將原圖長邊等比縮放至 `1280px` 並轉為 `image/jpeg`（品質 `0.82`）Base64。
+- **前端壓縮**：使用 Canvas 將原圖長邊等比縮放至 `2048px` 並轉為 `image/jpeg`（品質 `0.85`）Base64。
 - **請求**：
   - Method：`POST`
   - URL：`${gasUrl}`（延用既有 Apps Script 網址，不更動）
@@ -309,8 +311,20 @@
     ]
   }
   ```
-- **防呆確認與寫回**：前端於 `#aiConfirmModal` 呈現辨識清單供人工勾選與微調修正，按下「確認寫入」後逐筆呼叫既有的 `pushCellToCloud()`（`action: "updateCell"`）寫回試算表並即時更新立面格子。
+- **防呆確認與寫回**：前端於 `#aiConfirmModal` 將結果分為「✅ 已對齊試算表既有工項（預設勾選）」與「⚠️ 試算表尚未建立／不確定的新工項（預設略過，提供『略過』、『對應至既有工項』、『自動新增為新工項（取代「補」欄）並寫入』三選一）」，按下「確認寫入」後依序呼叫既有 `addTask`（若需新增）與 `pushCellToCloud()`（`action: "updateCell"`）寫回試算表並即時更新立面格子。
+- **AI 判讀規則（GAS `temperature: 0`）**：由上往下樓層區間（如 `13~6`）無標註未完成全數為 `done`；若標註 `(未完成)` 則前段 `13~7` 為 `done`，僅最後一層 `6` 為 `partial`；無法對應的工項放入 `unmatchedItems`。
 - **金鑰安全隔離**：`GEMINI_API_KEY` 僅存放於 Google Apps Script 指令碼屬性（Script Properties），嚴禁寫入任何前端檔案。
+
+### 5.7 工班回報待審核區 API（模式 C：`report.html` ⇄ `工班回報待審核` ⇄ `index.html`）
+- **工班送出回報**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`）
+  - Body：`{ action: "submitWorkerReport", reporter, workDate, blocks: [{ siteName, building, floors, floorSummary, tasks, status, note, imageBase64, mimeType }] }`
+  - 後端自動建立 `工班回報待審核` 工作表（11 欄：`時間戳記、審核狀態、填寫人、施作日期、案場、棟別、樓層、工項、回報狀態、備註、照片雲端連結`），有附照片時每區塊僅備份一次至「工地進度照片備份」並共用連結。
+  - 前端送出成功後以 HTML5 Canvas 產生白底黑字高解析「記事本風格文字圖卡」（連續樓層整理為如 `5~2F`）。
+- **讀取待審核清單**：`GET ${gasUrl}?action=getPendingReports`
+  - 回傳所有 `審核狀態 === "待審核"` 的列及其 1-based `rowNumber`。
+- **工務審核決議**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`）
+  - Body：`{ action: "resolveWorkerReport", decision: "approved" | "rejected", rowNumbers: [2, 3, ...] }`
+  - 核准時前端先呼叫既有 `updateCell`（遇新工項先呼叫 `addTask`）寫入總表，再標記為 `已核准`，最後產生並提供下載「本次核准文字圖卡」。
 
 ---
 
