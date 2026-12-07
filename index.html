@@ -70,35 +70,40 @@
       </div>
     </div>
 
-    <!-- 多工地分頁列 -->
-    <div class="max-w-6xl mx-auto mt-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" id="siteTabsContainer">
+    <!-- 第 1 層：精簡膠囊快捷工具列（上傳進度截圖 / 案場管理 / 待審核回報） -->
+    <div class="max-w-6xl mx-auto mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <button onclick="triggerProgressImagePicker()" id="btnUploadScreenshot"
+        class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-white shadow-sm border border-sky-400/40 flex items-center justify-center gap-1 whitespace-nowrap">
+        <span class="leading-none">📷</span>
+        <span>上傳進度截圖</span>
+      </button>
+      <input type="file" id="progressImageInput" accept="image/*" onchange="handleProgressImageSelected(event)" class="hidden" />
+
+      <button onclick="openSiteManageModal()" id="btnSiteManage"
+        class="shrink-0 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-emerald-300 border border-emerald-500/40 flex items-center justify-center gap-1 whitespace-nowrap">
+        <span class="leading-none">🏗️</span>
+        <span>案場管理</span>
+      </button>
+
+      <button onclick="openPendingModal()" id="btnPendingReports"
+        class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-amber-200 border border-amber-400/50 flex items-center justify-center gap-1 whitespace-nowrap">
+        <span class="leading-none">🔔</span>
+        <span>待審核回報</span>
+        <span id="pendingCountBadge" class="px-1.5 py-0.5 rounded-full bg-slate-700 text-slate-300 text-[11px] font-extrabold leading-none min-w-[20px] text-center">0</span>
+      </button>
+    </div>
+
+    <!-- 第 2 層：醒目大按鈕高度多工地分頁列 -->
+    <div class="max-w-6xl mx-auto mt-2 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" id="siteTabsContainer">
       <!-- 動態生成工地分頁 -->
     </div>
   </header>
 
-  <!-- 控制面板（視角與工項篩選） -->
+  <!-- 控制面板（視角、圖例與單一工項篩選） -->
   <section class="bg-slate-900/70 border-b border-slate-800/80 px-3 py-2.5">
     <div class="max-w-6xl mx-auto flex flex-col gap-2">
-      <!-- 手機單手友善：上傳進度截圖 + 工班待審核回報中心 -->
-      <div class="grid grid-cols-2 sm:flex sm:items-center gap-2">
-        <button onclick="triggerProgressImagePicker()" id="btnUploadScreenshot"
-          class="w-full sm:w-auto min-h-[42px] px-3 sm:px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.98] transition text-xs sm:text-sm font-bold text-white shadow-md shadow-sky-950/40 border border-sky-400/40 flex items-center justify-center gap-1.5">
-          <span class="text-base leading-none">📷</span>
-          <span>上傳進度截圖</span>
-          <span class="text-[11px] font-medium text-sky-100/90 hidden md:inline">（2048px + AI 辨識）</span>
-        </button>
-        <input type="file" id="progressImageInput" accept="image/*" onchange="handleProgressImageSelected(event)" class="hidden" />
-
-        <button onclick="openPendingModal()" id="btnPendingReports"
-          class="w-full sm:w-auto min-h-[42px] px-3 sm:px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 active:scale-[0.98] transition text-xs sm:text-sm font-bold text-amber-200 border border-amber-400/50 shadow-md flex items-center justify-center gap-1.5">
-          <span class="text-base leading-none">🔔</span>
-          <span>待審核回報</span>
-          <span id="pendingCountBadge" class="px-1.5 py-0.5 rounded-full bg-slate-700 text-slate-300 text-[11px] font-extrabold leading-none min-w-[20px] text-center">0</span>
-        </button>
-      </div>
-
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <!-- 視角切換 -->
+      <!-- 視角切換 -->
+      <div class="flex items-center justify-between gap-2">
         <div class="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700">
           <button onclick="setViewMode('single')" id="modeSingleBtn"
             class="px-3 py-1 rounded-md text-xs font-bold bg-emerald-500 text-slate-950 transition">
@@ -109,38 +114,31 @@
             🏢 全工項總覽熱力圖
           </button>
         </div>
-
-        <!-- 點擊模式切換（僅單一工項模式顯示） -->
-        <div id="tapActionBar" class="flex items-center gap-1.5">
-          <button onclick="toggleQuickTap()" id="btnQuickTap"
-            class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-400/50 bg-amber-500/15 text-amber-300 flex items-center gap-1">
-            <span>⚡</span><span id="quickTapLabel">點擊模式：開啟詳情抽屜</span>
-          </button>
-          <button onclick="openAddTaskModal()"
-            class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
-            ＋ 工項
-          </button>
-          <button onclick="openManageTasksModal()"
-            class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
-            🛠️ 管理
-          </button>
-        </div>
       </div>
 
-      <!-- 工項橫向快選列 -->
+      <!-- 狀態圖例（緊接視角切換下方） -->
+      <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-0.5">
+        <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#00FF00]"></i>已完工</span>
+        <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#FFD700]"></i>跳戶/部分</span>
+        <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#FF5252]"></i>缺料/待修</span>
+        <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-slate-800 border border-slate-600"></i>未施作</span>
+      </div>
+
+      <!-- 單一工項操作列（僅單一工項模式顯示，切換全工項熱力圖時自動隱藏） -->
+      <div id="tapActionBar" class="flex flex-wrap items-center gap-1.5 pt-0.5">
+        <button onclick="toggleQuickTap()" id="btnQuickTap"
+          class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-400/50 bg-amber-500/15 text-amber-300 flex items-center gap-1">
+          <span>⚡</span><span id="quickTapLabel">點擊模式：開啟詳情抽屜</span>
+        </button>
+        <button onclick="openManageTasksModal()"
+          class="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center gap-1">
+          <span>🛠️</span><span>工項管理</span>
+        </button>
+      </div>
+
+      <!-- 工項橫向快選列（僅單一工項模式顯示） -->
       <div id="taskSelectorBar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         <!-- 動態生成工項按鈕 -->
-      </div>
-
-      <!-- 狀態圖例與統計 -->
-      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-0.5">
-        <div class="flex items-center gap-3">
-          <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#00FF00]"></i>已完工</span>
-          <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#FFD700]"></i>跳戶/部分</span>
-          <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#FF5252]"></i>缺料/待修</span>
-          <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-slate-800 border border-slate-600"></i>未施作</span>
-        </div>
-        <div id="siteStatsSummary" class="font-semibold text-emerald-400"></div>
       </div>
     </div>
   </section>
@@ -201,8 +199,8 @@
     </div>
   </div>
 
-  <!-- 新增工項 Modal -->
-  <div id="addTaskModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+  <!-- 新增工項 Modal（可從工項管理彈窗上方開啟） -->
+  <div id="addTaskModal" class="fixed inset-0 z-[55] hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl p-5 shadow-2xl">
       <h3 class="text-base font-bold text-white mb-2">＋ 新增施工項目</h3>
       <p class="text-xs text-slate-400 mb-3">將同步新增至目前工地分頁的所有棟別（優先取代「補」欄位）。</p>
@@ -215,30 +213,42 @@
     </div>
   </div>
 
-  <!-- 系統管理與備份 Modal -->
+  <!-- 獨立案場管理 Modal -->
+  <div id="siteManageModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-emerald-500/40 w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">🏗️ 案場管理</h3>
+        <button onclick="closeSiteManageModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+
+      <div class="rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+        <span class="font-semibold text-slate-400 shrink-0">目前檢視案場</span>
+        <span id="siteManageCurrentName" class="px-2.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-extrabold truncate max-w-[190px]">—</span>
+      </div>
+
+      <div class="space-y-2">
+        <button onclick="openCreateSiteModal()"
+          class="w-full py-2.5 px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/40 text-left text-xs font-bold text-emerald-300 flex items-center justify-between">
+          <span>＋ 新增工地案場（自訂棟數／樓層／工項）</span><span>→</span>
+        </button>
+        <button onclick="openRenameSiteModal()"
+          class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-left text-xs font-bold text-sky-300 flex items-center justify-between">
+          <span>✏️ 修改案場名稱</span><span>→</span>
+        </button>
+        <button onclick="openArchiveSiteModal()"
+          class="w-full py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-left text-xs font-bold text-amber-300 flex items-center justify-between">
+          <span>📦 封存完工案場</span><span>→</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 系統管理與備份 Modal（純系統與備份功能） -->
   <div id="menuModal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-3">
       <div class="flex items-center justify-between">
         <h3 class="text-base font-bold text-white">⚙️ 系統管理與離線備份</h3>
         <button onclick="document.getElementById('menuModal').classList.add('hidden')" class="text-slate-400 hover:text-white">✕</button>
-      </div>
-
-      <!-- 案場管理區塊 -->
-      <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-3 space-y-2">
-        <div class="flex items-center justify-between gap-2 text-xs">
-          <span class="font-bold text-slate-400">🏗️ 案場管理</span>
-          <span id="menuCurrentSiteName" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-extrabold truncate max-w-[180px]">—</span>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <button onclick="openRenameSiteModal()"
-            class="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300 flex items-center justify-center gap-1">
-            <span>✏️</span><span>修改案場名稱</span>
-          </button>
-          <button onclick="openArchiveSiteModal()"
-            class="py-2 px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-bold text-amber-300 flex items-center justify-center gap-1">
-            <span>📦</span><span>封存完工案場</span>
-          </button>
-        </div>
       </div>
 
       <button onclick="exportJsonBackup()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-left text-xs font-semibold text-slate-200 flex items-center justify-between">
@@ -248,9 +258,6 @@
         <span>📂 從 JSON 備份檔還原</span><span>→</span>
         <input type="file" accept=".json" onchange="importJsonBackup(event)" class="hidden" />
       </label>
-      <button onclick="openCreateSiteModal()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-left text-xs font-semibold text-emerald-400 flex items-center justify-between">
-        <span>＋ 新增工地案場（自訂棟數／樓層／工項）</span><span>→</span>
-      </button>
       <button onclick="copyWorkerReportLink()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-left text-xs font-semibold text-sky-300 flex items-center justify-between">
         <span>👷 複製工班專用回報連結（report.html）</span><span>→</span>
       </button>
@@ -520,9 +527,15 @@
       <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h3 id="manageTasksTitle" class="text-base font-bold text-white truncate">🛠️ 工項管理</h3>
-          <p class="text-[11px] text-slate-400 mt-0.5">改名會同步更新該案場所有棟別；刪除會還原為「補」欄保留表格結構</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">新增、改名會同步更新該案場所有棟別；刪除會還原為「補」欄保留表格結構</p>
         </div>
         <button onclick="closeManageTasksModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0">✕</button>
+      </div>
+      <div class="px-3 sm:px-4 pt-3 pb-1 border-b border-slate-800/70">
+        <button type="button" onclick="openAddTaskModal()"
+          class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] transition text-xs sm:text-sm font-extrabold text-white shadow-md flex items-center justify-center gap-1.5">
+          <span>＋</span><span>新增施工工項</span>
+        </button>
       </div>
       <div id="manageTasksList" class="p-3 sm:p-4 overflow-y-auto space-y-2 flex-1">
         <!-- 動態生成目前案場所有工項列 -->
@@ -855,13 +868,13 @@
         const pct = calcSiteCompletion(site);
         return `
           <button onclick="switchSite(${idx})"
-            class="px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition flex items-center gap-1.5 border ${
+            class="min-h-[42px] px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition active:scale-[0.98] flex items-center gap-2 border ${
               isActive
-                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 shadow-sm'
-                : 'bg-slate-800/80 border-slate-700/80 text-slate-400 hover:text-slate-200'
+                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 shadow-md shadow-emerald-950/40'
+                : 'bg-slate-800/90 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800'
             }">
             <span>${site.name}</span>
-            <span class="px-1.5 py-0.2 rounded text-[10px] ${isActive ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-300'}">${pct}%</span>
+            <span class="px-2 py-0.5 rounded-lg text-xs font-extrabold leading-none ${isActive ? 'bg-emerald-500 text-slate-950' : 'bg-slate-700 text-slate-200'}">${pct}%</span>
           </button>
         `;
       }).join('');
@@ -912,14 +925,10 @@
       const grid = document.getElementById('facadeGrid');
       const reversedFloors = [...site.floors].reverse(); // 由上往下：R -> 15 -> ... -> 1
 
-      let totalCells = 0, doneCells = 0;
-
       grid.innerHTML = site.buildings.map(bldg => {
         const floorRowsHtml = reversedFloors.map(floor => {
           if (viewMode === 'single') {
             const rec = site.data?.[bldg]?.[selectedTask]?.[floor] || { status: 'none', date: '' };
-            totalCells++;
-            if (rec.status === 'done') doneCells++;
 
             let cardStyle = 'bg-slate-800/90 border-slate-700 text-slate-300';
             let badgeText = '未施作';
@@ -957,9 +966,6 @@
               return '<span class="h-2 flex-1 rounded-[1px] bg-slate-700"></span>';
             }).join('');
 
-            totalCells += site.tasks.length;
-            doneCells += fDone;
-
             return `
               <button onclick="openFloorModal('${bldg}', '${floor}')"
                 class="floor-card w-full px-3 py-2 rounded-lg border border-slate-700/90 bg-slate-800/90 hover:bg-slate-800 flex flex-col gap-1.5">
@@ -990,12 +996,6 @@
           </div>
         `;
       }).join('');
-
-      const pct = totalCells === 0 ? 0 : Math.round((doneCells / totalCells) * 100);
-      document.getElementById('siteStatsSummary').textContent =
-        viewMode === 'single'
-          ? `【${selectedTask}】全案完成 ${doneCells}/${totalCells} 層 (${pct}%)`
-          : `全案總進度 ${doneCells}/${totalCells} 項 (${pct}%)`;
     }
 
     // ==========================================
@@ -1177,6 +1177,7 @@
     function openAddTaskModal() {
       document.getElementById('newTaskNameInput').value = '';
       document.getElementById('addTaskModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('newTaskNameInput').focus(), 60);
     }
     async function confirmAddTask() {
       const name = document.getElementById('newTaskNameInput').value.trim();
@@ -1187,6 +1188,9 @@
         site.tasks.push(name);
         saveLocal();
         renderAll();
+        if (!document.getElementById('manageTasksModal').classList.contains('hidden')) {
+          renderManageTasksList();
+        }
       }
       document.getElementById('addTaskModal').classList.add('hidden');
       showToast(`✅ 已新增工項：${name}`);
@@ -1210,11 +1214,19 @@
       }
     }
 
-    // 系統管理與案場管理（改名／封存）
-    function openMenuModal() {
+    // 系統管理與獨立案場管理（新增／改名／封存）
+    function openSiteManageModal() {
       const site = sites[activeSiteIdx];
-      const lbl = document.getElementById('menuCurrentSiteName');
+      const lbl = document.getElementById('siteManageCurrentName');
       if (lbl) lbl.textContent = site?.name || '無案場';
+      document.getElementById('siteManageModal').classList.remove('hidden');
+    }
+
+    function closeSiteManageModal() {
+      document.getElementById('siteManageModal').classList.add('hidden');
+    }
+
+    function openMenuModal() {
       document.getElementById('menuModal').classList.remove('hidden');
     }
 
@@ -1224,6 +1236,7 @@
         showToast('⚠️ 目前沒有可更名的案場');
         return;
       }
+      document.getElementById('siteManageModal').classList.add('hidden');
       document.getElementById('menuModal').classList.add('hidden');
       document.getElementById('renameSiteOldLabel').textContent = site.name;
       document.getElementById('renameSiteInput').value = site.name;
@@ -1324,6 +1337,7 @@
         showToast('⚠️ 目前僅剩最後一個案場，無法封存');
         return;
       }
+      document.getElementById('siteManageModal').classList.add('hidden');
       document.getElementById('menuModal').classList.add('hidden');
       document.getElementById('archiveSiteTargetLabel').textContent = site.name;
       document.getElementById('archiveSiteModal').classList.remove('hidden');
@@ -1719,6 +1733,7 @@
     }
 
     function openCreateSiteModal() {
+      document.getElementById('siteManageModal').classList.add('hidden');
       document.getElementById('menuModal').classList.add('hidden');
       const pool = collectUniqueTasksAcrossAllSites();
       createSiteState = {

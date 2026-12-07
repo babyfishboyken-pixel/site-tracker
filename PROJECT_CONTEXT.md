@@ -19,7 +19,7 @@
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v11`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v12`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -42,24 +42,27 @@
    - `🔄 同步`（`#btnRefresh` → `syncFromCloud()`）
    - `☁️ 雲端同步`（`#btnCloudConfig` → `openCloudModal()`）
    - `⚙️`（系統管理與離線備份 → `openMenuModal()`）
-3. **多工地分頁列（`#siteTabsContainer`）**
-   - 橫向可捲動（`overflow-x-auto no-scrollbar`）的案場分頁按鈕列（詳見第 3 節）。
+3. **第 1 層精簡膠囊快捷工具列（標題列正下方）**
+   - 三顆精簡膠囊按鈕橫向並排，節省垂直空間：
+     - `📷 上傳進度截圖`（`#btnUploadScreenshot` → 觸發 `#progressImageInput`）
+     - `🏗️ 案場管理`（`#btnSiteManage` → 開啟獨立 `#siteManageModal`）
+     - `🔔 待審核回報`（`#btnPendingReports` + `#pendingCountBadge` → 開啟 `#pendingModal`）
+4. **第 2 層醒目大按鈕多工地分頁列（`#siteTabsContainer`）**
+   - 位於第 1 層快捷工具列正下方，放大為 `min-h-[42px]` 醒目大按鈕尺寸與高對比 `%` 完成率徽章，支援橫向捲動（`overflow-x-auto no-scrollbar`）與單手點擊（詳見第 3 節）。
 
 ### 2.2 控制面板（`<section>`）
 1. **視角切換（`viewMode`）**
    - `🎯 單一工項立面`（`viewMode = 'single'`，`#modeSingleBtn`）：顯示各棟各樓層在「單一選定工項」的色塊與日期。
    - `🏢 全工項總覽熱力圖`（`viewMode = 'overview'`，`#modeOverviewBtn`）：顯示各棟各樓層所有工項的完成比例與微型色塊列。
-2. **點擊模式與新增工項列（`#tapActionBar`，僅在 `single` 模式顯示）**
+2. **狀態圖例列（緊接視角切換下方）**
+   - 顯示四種進度色塊圖例（`已完工`／`跳戶/部分`／`缺料/待修`／`未施作`）；不再於此列重複顯示全案總進度百分比（已由上方大案場分頁徽章呈現）。
+3. **點擊模式與工項管理列（`#tapActionBar`，位於狀態圖例下方，僅在 `single` 模式顯示）**
    - `⚡ 點擊模式`（`#btnQuickTap` → `toggleQuickTap()`）：
      - `quickTapMode = false`（預設）：`點擊模式：開啟詳情抽屜`（點擊樓層開啟 `#floorModal`）。
      - `quickTapMode = true`：`點擊模式：單點直接蓋章完工`（單點樓層直接循環切換狀態並立即寫回雲端）。
-   - `＋ 工項`按鈕：開啟 `#addTaskModal` 新增施工項目。
-3. **工項橫向快選列（`#taskSelectorBar`，僅在 `single` 模式顯示）**
-   - 依 `sites[activeSiteIdx].tasks` 動態產生膠囊按鈕，點擊呼叫 `selectTask(task)` 切換 `selectedTask`。
-4. **狀態圖例與統計摘要（`#siteStatsSummary`）**
-   - 顯示四種進度色塊圖例，以及右側動態統計：
-     - `single` 模式：`【${selectedTask}】全案完成 ${doneCells}/${totalCells} 層 (${pct}%)`
-     - `overview` 模式：`全案總進度 ${doneCells}/${totalCells} 項 (${pct}%)`
+   - `🛠️ 工項管理`按鈕：開啟 `#manageTasksModal`（內部整合「＋ 新增施工工項」、工項改名與刪除）。
+4. **工項橫向快選列（`#taskSelectorBar`，位於操作列正下方，僅在 `single` 模式顯示）**
+   - 依 `sites[activeSiteIdx].tasks` 動態產生膠囊按鈕，點擊呼叫 `selectTask(task)` 切換 `selectedTask`；切回全工項總覽熱力圖時與 `#tapActionBar` 一同自動隱藏。
 
 ### 2.3 主畫面：建築立面色塊剖面圖（`<main>` → `#facadeGrid`）
 - **響應式格線**：`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4`，每棟建築（`site.buildings`）為一張獨立卡片。
@@ -92,8 +95,10 @@
   - 內含施工日期輸入框（`#modalDateInput`，預設為今日 `M/D`）與備註輸入框（`#modalNoteInput`）。
   - 下方 `#modalTaskList` 為 2 欄格線（`grid-cols-2 gap-2`），列出該樓層全部 `site.tasks`，點擊單一工項呼叫 `cycleModalTask(task)` 循環狀態、更新本機並寫回雲端。
 - **`#cloudModal`（雲端同步設定）**：輸入與儲存 `gasUrl`（驗證開頭須為 `https://script.google.com/`），提供「清除連線」與「儲存並立即同步」。
-- **`#addTaskModal`（新增工項）**：新增工項名稱至當前案場 `site.tasks` 並呼叫雲端 `addTask`（優先取代試算表「補」欄位）。
-- **`#menuModal`（系統管理與離線備份）**：匯出全部案場 JSON 備份（`工地進度備份_M-D.json`）、匯入 JSON 還原、本機新增工地案場分頁。
+- **`#siteManageModal`（獨立案場管理彈窗）**：由頂部第 1 層 `🏗️ 案場管理` 開啟，顯示目前檢視案場名稱並整合「＋ 新增工地案場（自訂棟數／樓層／工項）」、「✏️ 修改案場名稱」與「📦 封存完工案場」。
+- **`#manageTasksModal`（工項管理彈窗）**：頂部整合「＋ 新增施工工項」（開啟 `#addTaskModal`），下方列出該案場所有工項及有進度層數，提供改名與刪除（含紅色二次確認）。
+- **`#addTaskModal`（新增工項，`z-[55]`）**：可自 `#manageTasksModal` 內開啟，新增工項名稱至當前案場 `site.tasks` 並呼叫雲端 `addTask`（優先取代試算表「補」欄位）。
+- **`#menuModal`（系統管理與離線備份）**：專責系統與備份功能，包含匯出全部案場 JSON 備份（`工地進度備份_M-D.json`）、匯入 JSON 還原、複製工班專用回報連結（`report.html`）。
 - **`#toast`**：底部浮動訊息提示，顯示 2.6 秒後自動隱藏。
 
 ---
@@ -124,7 +129,7 @@
   3. 以名稱比對找回原本案場索引（`sites.findIndex(s => s.name === prevName)`），若不存在則切回 `0`。
   4. 同樣檢查並回退 `selectedTask` 後重繪。
 - **動態新增案場（`openCreateSiteModal()` → `createSite`）**：
-  - 於 `⚙️ 系統管理` 開啟動態新增案場彈窗，可自訂案場名稱、總棟數（1～8 棟）、各棟獨立名稱／地上總樓層數／特殊層（`隔層`、`R`、`R2`）及複選施工工項（自動彙整所有案場不重複工項並支援新增自訂工項）。
+  - 於頂部第 1 層 `🏗️ 案場管理` 獨立視窗內開啟動態新增案場彈窗，可自訂案場名稱、總棟數（1～8 棟）、各棟獨立名稱／地上總樓層數／特殊層（`隔層`、`R`、`R2`）及複選施工工項（自動彙整所有案場不重複工項並支援新增自訂工項）。
   - 送出後呼叫後端 `createSite` 動態建立相容 `parseSiteSheet(sheet)` 的試算表分頁，成功後重新同步並自動呼叫 `promoteSiteToFront(siteName)` 置頂切換。
 
 ### 3.4 最近更新案場自動置頂核心規格（不可遺漏）
@@ -149,7 +154,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v11'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v12'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
