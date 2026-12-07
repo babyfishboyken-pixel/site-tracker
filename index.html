@@ -75,8 +75,8 @@
 </head>
 <body class="min-h-screen flex flex-col pb-24">
 
-  <!-- 頂部導覽列 -->
-  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-2.5">
+  <!-- 頂部凍結導覽與操作列（包含標題、快捷工具、案場分頁、視角切換與狀態畫筆列） -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-2">
     <div class="max-w-6xl mx-auto flex items-center justify-between gap-2">
       <div class="flex items-center gap-2 min-w-0">
         <div class="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
@@ -95,7 +95,7 @@
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
-        <button onclick="syncFromCloud()" id="btnRefresh" title="從 Google 試算表重新載入"
+        <button onclick="syncFromCloud(false)" id="btnRefresh" title="從 Google 試算表重新載入"
           class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1">
           <span>🔄</span><span class="hidden sm:inline">同步</span>
         </button>
@@ -111,22 +111,22 @@
     </div>
 
     <!-- 第 1 層：精簡膠囊快捷工具列（案場管理 / 待審核回報 / 上傳進度截圖） -->
-    <div id="topActionToolbar" class="max-w-6xl mx-auto mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+    <div id="topActionToolbar" class="max-w-6xl mx-auto mt-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
       <button onclick="openSiteManageModal()" id="btnSiteManage"
-        class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-emerald-300 border border-emerald-500/40 flex items-center justify-center gap-1 whitespace-nowrap">
+        class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-emerald-300 border border-emerald-500/40 flex items-center justify-center gap-1 whitespace-nowrap">
         <span class="leading-none">🏗️</span>
         <span>案場管理</span>
       </button>
 
       <button onclick="openPendingModal()" id="btnPendingReports"
-        class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-amber-200 border border-amber-400/50 flex items-center justify-center gap-1 whitespace-nowrap">
+        class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-amber-200 border border-amber-400/50 flex items-center justify-center gap-1 whitespace-nowrap">
         <span class="leading-none">🔔</span>
         <span>待審核回報</span>
         <span id="pendingCountBadge" class="px-1.5 py-0.5 rounded-full bg-slate-700 text-slate-300 text-[11px] font-extrabold leading-none min-w-[20px] text-center">0</span>
       </button>
 
       <button onclick="triggerProgressImagePicker()" id="btnUploadScreenshot"
-        class="shrink-0 px-2 sm:px-2.5 py-1.5 rounded-lg bg-sky-600/90 hover:bg-sky-500 active:scale-[0.98] transition text-[10px] sm:text-[11px] font-bold text-white shadow-sm border border-sky-400/40 flex items-center justify-center gap-1 whitespace-nowrap">
+        class="shrink-0 px-2 sm:px-2.5 py-1 rounded-lg bg-sky-600/90 hover:bg-sky-500 active:scale-[0.98] transition text-[10px] sm:text-[11px] font-bold text-white shadow-sm border border-sky-400/40 flex items-center justify-center gap-1 whitespace-nowrap">
         <span class="text-[9px] sm:text-[10px] leading-none">📷</span>
         <span>上傳進度截圖</span>
       </button>
@@ -134,23 +134,21 @@
     </div>
 
     <!-- 第 2 層：醒目大按鈕高度多工地分頁列 -->
-    <div class="max-w-6xl mx-auto mt-2 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" id="siteTabsContainer">
+    <div class="max-w-6xl mx-auto mt-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5" id="siteTabsContainer">
       <!-- 動態生成工地分頁 -->
     </div>
-  </header>
 
-  <!-- 控制面板（視角、圖例與單一工項篩選） -->
-  <section class="bg-slate-900/70 border-b border-slate-800/80 px-3 py-2.5">
-    <div class="max-w-6xl mx-auto flex flex-col gap-2">
+    <!-- 第 3 層（凍結隨行）：視角切換列 + 狀態畫筆按鈕列 -->
+    <div class="max-w-6xl mx-auto mt-1.5 pt-1.5 border-t border-slate-800/80 flex flex-col gap-1.5">
       <!-- 視角切換、熱力圖對照矩陣開關與工項管理 -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-1.5">
         <div class="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700">
           <button onclick="setViewMode('overview')" id="modeOverviewBtn"
-            class="px-3 py-1 rounded-md text-xs font-bold bg-emerald-500 text-slate-950 transition">
+            class="px-2.5 sm:px-3 py-1 rounded-md text-xs font-bold bg-emerald-500 text-slate-950 transition">
             🎯 全工項總覽熱力圖
           </button>
           <button onclick="setViewMode('single')" id="modeSingleBtn"
-            class="px-3 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white transition">
+            class="px-2.5 sm:px-3 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white transition">
             ▦ 單一工項立面
           </button>
         </div>
@@ -170,46 +168,49 @@
       <!-- 狀態畫筆按鈕列（唯讀模式自動隱藏；預設選中 🔒 檢視鎖定；非鎖定時點一下蓋章、同格點第二下恢復原狀） -->
       <div id="brushToolbar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         <button type="button" data-brush="lock" onclick="selectStatusBrush('lock')"
-          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-extrabold whitespace-nowrap border transition flex items-center gap-1">
+          class="brush-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-extrabold whitespace-nowrap border transition flex items-center gap-1">
           <span>🔒</span><span>檢視鎖定</span>
         </button>
         <button type="button" data-brush="done" onclick="selectStatusBrush('done')"
-          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
+          class="brush-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
           <span>🟢</span><span>已完工</span>
         </button>
         <button type="button" data-brush="partial" onclick="selectStatusBrush('partial')"
-          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
+          class="brush-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
           <span>🟡</span><span>跳戶</span>
         </button>
         <button type="button" data-brush="issue" onclick="selectStatusBrush('issue')"
-          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
+          class="brush-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
           <span>🔴</span><span>缺料/待修</span>
         </button>
         <button type="button" data-brush="none" onclick="selectStatusBrush('none')"
-          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
+          class="brush-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
           <span>⬜</span><span>未施作</span>
         </button>
         <button type="button" data-brush="exempt" onclick="selectStatusBrush('exempt')"
-          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
+          class="brush-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
           <i class="w-3 h-3 rounded-sm inline-block cell-exempt border"></i><span>不必施作</span>
         </button>
       </div>
+    </div>
+  </header>
 
-      <!-- 狀態圖例（唯讀模式或對照參考用） -->
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400 pt-0.5">
-        <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#00FF00]"></i>已完工</span>
-        <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#FFD700]"></i>跳戶/部分</span>
-        <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#FF5252]"></i>缺料/待修</span>
-        <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-slate-800 border border-slate-600"></i>未施作</span>
-        <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block cell-exempt border"></i>不必施作</span>
-      </div>
-
-      <!-- 工項橫向快選列（僅單一工項模式顯示） -->
+  <!-- 單一工項橫向快選列（僅單一工項模式顯示） -->
+  <section id="taskSelectorSection" class="hidden bg-slate-900/70 border-b border-slate-800/80 px-3 py-1.5">
+    <div class="max-w-6xl mx-auto">
       <div id="taskSelectorBar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         <!-- 動態生成工項按鈕 -->
       </div>
     </div>
   </section>
+
+  <!-- 背景寫入失敗通知列（僅在自動重試 3 次仍失敗時顯示） -->
+  <div id="writeFailureBanner" class="hidden max-w-6xl w-full mx-auto px-2 sm:px-4 pt-2.5">
+    <div class="rounded-xl bg-red-500/15 border border-red-500/60 px-3 py-2 flex items-start justify-between gap-2 text-xs text-red-200">
+      <div id="writeFailureList" class="space-y-0.5 font-semibold leading-relaxed"></div>
+      <button type="button" onclick="clearWriteFailureBanner()" class="text-red-300 hover:text-white shrink-0 px-1">✕</button>
+    </div>
+  </div>
 
   <!-- 主畫面：建築立面色塊剖面圖 -->
   <main class="flex-1 max-w-6xl w-full mx-auto px-2 sm:px-4 py-4">
@@ -1048,9 +1049,286 @@
     }
 
     // ==========================================
+    // 前端背景寫入佇列（樂觀更新 + 600ms 同格防抖抵銷 + Max Concurrency 2 + 自動重試 3 次與失敗還原）
+    // ==========================================
+    const WRITE_DEBOUNCE_MS = 600;
+    const WRITE_MAX_CONCURRENCY = 2;
+    const WRITE_MAX_RETRIES = 3;
+    const WRITE_RETRY_DELAY_MS = 1500;
+
+    // key: `${siteName}|${building}|${floor}|${task}`
+    const pendingWriteMap = new Map();
+    const readyWriteQueue = [];
+    let activeWriteWorkers = 0;
+    let writeFailureMessages = [];
+    const pendingPromoteSites = new Set();
+
+    function hasPendingCloudWrites() {
+      return pendingWriteMap.size > 0 || activeWriteWorkers > 0;
+    }
+
+    function normalizeCellSnapshot(rec) {
+      if (!rec || !rec.status || rec.status === 'none') {
+        return { status: 'none', date: '', note: '', fullDate: '' };
+      }
+      if (rec.status === 'exempt') {
+        return { status: 'exempt', date: '', note: '', fullDate: '╱' };
+      }
+      const parsed = parseCellDateAndNote(rec);
+      const fullDate = rec.date || (parsed.note ? `${parsed.date}(${parsed.note})` : parsed.date);
+      return { status: rec.status, date: parsed.date, note: parsed.note, fullDate };
+    }
+
+    function isSameCellState(a, b) {
+      const sa = a?.status || 'none';
+      const sb = b?.status || 'none';
+      if (sa !== sb) return false;
+      if (sa === 'none' || sa === 'exempt') return true;
+      return String(a?.date || '') === String(b?.date || '') && String(a?.note || '') === String(b?.note || '');
+    }
+
+    function applyLocalCellState(siteName, building, task, floor, stateObj) {
+      const site = sites.find(s => s && s.name === siteName);
+      if (!site) return;
+      site.data = site.data || {};
+      site.data[building] = site.data[building] || {};
+      site.data[building][task] = site.data[building][task] || {};
+
+      const st = stateObj?.status || 'none';
+      if (st === 'none') {
+        delete site.data[building][task][floor];
+      } else if (st === 'exempt') {
+        site.data[building][task][floor] = { status: 'exempt', date: '╱' };
+      } else {
+        const fullLabel = stateObj.fullDate || (stateObj.note ? `${stateObj.date}(${stateObj.note})` : stateObj.date);
+        site.data[building][task][floor] = { status: st, date: fullLabel };
+      }
+    }
+
+    function updateBackgroundWriteStatusUI() {
+      const remaining = pendingWriteMap.size;
+      if (remaining > 0) {
+        updateSyncUI('syncing', `☁️ 背景寫入中（剩 ${remaining} 筆）...`);
+        return;
+      }
+      if (pendingPromoteSites.size > 0) {
+        const names = [...pendingPromoteSites];
+        pendingPromoteSites.clear();
+        names.forEach(n => promoteSiteToFront(n, { switchToFront: false, render: true }));
+      }
+      if (gasUrl) {
+        const now = new Date();
+        const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        updateSyncUI('connected', `🟢 已連線 Google 試算表（${timeStr}）`);
+      }
+    }
+
+    function reportWriteFailure(msg) {
+      if (!writeFailureMessages.includes(msg)) {
+        writeFailureMessages.push(msg);
+      }
+      const banner = document.getElementById('writeFailureBanner');
+      const listEl = document.getElementById('writeFailureList');
+      if (banner && listEl) {
+        listEl.innerHTML = writeFailureMessages.map(m => `<div>${escapeHtml(m)}</div>`).join('');
+        banner.classList.remove('hidden');
+      }
+      showToast(msg);
+    }
+
+    function clearWriteFailureBanner() {
+      writeFailureMessages = [];
+      const banner = document.getElementById('writeFailureBanner');
+      const listEl = document.getElementById('writeFailureList');
+      if (listEl) listEl.innerHTML = '';
+      if (banner) banner.classList.add('hidden');
+    }
+
+    function scheduleEntryDebounce(entry, delayMs) {
+      if (entry.timerId) {
+        clearTimeout(entry.timerId);
+        entry.timerId = null;
+      }
+      entry.state = 'debouncing';
+      entry.timerId = setTimeout(() => {
+        entry.timerId = null;
+        if (!pendingWriteMap.has(entry.key)) return;
+        // 600ms 結束時再次檢查是否已抵銷回雲端基準狀態
+        if (isSameCellState(entry.target, entry.baseline)) {
+          pendingWriteMap.delete(entry.key);
+          updateBackgroundWriteStatusUI();
+          return;
+        }
+        entry.state = 'queued';
+        if (!readyWriteQueue.includes(entry.key)) {
+          readyWriteQueue.push(entry.key);
+        }
+        pumpWriteQueue();
+      }, delayMs);
+    }
+
+    function enqueueCellCloudWrite(siteName, building, floor, task, baselineState, targetState, options = {}) {
+      if (!gasUrl) return;
+      const key = `${siteName}|${building}|${floor}|${task}`;
+      const delayMs = options.immediate ? 0 : WRITE_DEBOUNCE_MS;
+      let entry = pendingWriteMap.get(key);
+
+      if (!entry) {
+        if (isSameCellState(baselineState, targetState)) {
+          return; // 目標狀態等於雲端基準狀態，無需排入佇列
+        }
+        entry = {
+          key,
+          siteName,
+          building,
+          floor,
+          task,
+          baseline: { ...baselineState },
+          target: { ...targetState },
+          state: 'debouncing',
+          timerId: null,
+          dirtyWhileInFlight: false
+        };
+        pendingWriteMap.set(key, entry);
+        scheduleEntryDebounce(entry, delayMs);
+        updateBackgroundWriteStatusUI();
+        return;
+      }
+
+      // 已有待同步紀錄：保留原 baseline，更新最新 target
+      entry.target = { ...targetState };
+
+      if (entry.state === 'debouncing') {
+        if (entry.timerId) {
+          clearTimeout(entry.timerId);
+          entry.timerId = null;
+        }
+        // 600ms 內抵銷回雲端基準狀態 → 直接取消佇列，不發送網路請求
+        if (isSameCellState(entry.target, entry.baseline)) {
+          pendingWriteMap.delete(key);
+          updateBackgroundWriteStatusUI();
+          return;
+        }
+        scheduleEntryDebounce(entry, delayMs);
+        updateBackgroundWriteStatusUI();
+        return;
+      }
+
+      if (entry.state === 'queued') {
+        if (isSameCellState(entry.target, entry.baseline)) {
+          const qIdx = readyWriteQueue.indexOf(key);
+          if (qIdx >= 0) readyWriteQueue.splice(qIdx, 1);
+          pendingWriteMap.delete(key);
+          updateBackgroundWriteStatusUI();
+        }
+        return;
+      }
+
+      if (entry.state === 'in_flight') {
+        entry.dirtyWhileInFlight = true;
+        updateBackgroundWriteStatusUI();
+      }
+    }
+
+    function pumpWriteQueue() {
+      while (activeWriteWorkers < WRITE_MAX_CONCURRENCY && readyWriteQueue.length > 0) {
+        const key = readyWriteQueue.shift();
+        const entry = pendingWriteMap.get(key);
+        if (!entry || entry.state !== 'queued') continue;
+
+        if (isSameCellState(entry.target, entry.baseline)) {
+          pendingWriteMap.delete(key);
+          updateBackgroundWriteStatusUI();
+          continue;
+        }
+
+        entry.state = 'in_flight';
+        entry.dirtyWhileInFlight = false;
+        activeWriteWorkers++;
+        updateBackgroundWriteStatusUI();
+        executeWriteEntry(entry);
+      }
+    }
+
+    async function executeWriteEntry(entry) {
+      const sentTarget = { ...entry.target };
+      const payloadDate = (sentTarget.status === 'none' || sentTarget.status === 'exempt') ? '' : sentTarget.date;
+      const payloadNote = (sentTarget.status === 'none' || sentTarget.status === 'exempt') ? '' : sentTarget.note;
+
+      try {
+        const res = await postGasJsonWithRetry(
+          {
+            action: 'updateCell',
+            siteName: entry.siteName,
+            building: entry.building,
+            task: entry.task,
+            floor: entry.floor,
+            status: sentTarget.status,
+            date: payloadDate,
+            note: payloadNote
+          },
+          {
+            timeoutMs: 8000,
+            maxRetries: WRITE_MAX_RETRIES,
+            retryDelayMs: WRITE_RETRY_DELAY_MS
+          }
+        );
+
+        const isSuccess = res.networkOk && !(res.data && res.data.status === 'error');
+        if (!isSuccess) {
+          throw new Error(res.data?.message || res.error?.message || '連線逾時或網路異常');
+        }
+
+        // 寫入成功：更新雲端基準狀態
+        entry.baseline = { ...sentTarget };
+        pendingPromoteSites.add(entry.siteName);
+
+        // 若傳送過程中同一格又被修改且不同於剛寫入的狀態，接續排入防抖補寫
+        if (entry.dirtyWhileInFlight && !isSameCellState(entry.target, entry.baseline)) {
+          entry.dirtyWhileInFlight = false;
+          scheduleEntryDebounce(entry, WRITE_DEBOUNCE_MS);
+        } else {
+          pendingWriteMap.delete(entry.key);
+        }
+      } catch (err) {
+        console.error('Background write failed after retries:', entry, err);
+        // 自動重試 3 次仍失敗：將該格還原為雲端基準狀態並明確告知失敗座標
+        const floorLabel = `${entry.floor}${/^\d+$/.test(entry.floor) ? 'F' : ''}`;
+        pendingWriteMap.delete(entry.key);
+        cellPrevStateMap.delete(entry.key);
+        applyLocalCellState(entry.siteName, entry.building, entry.task, entry.floor, entry.baseline);
+        saveLocal();
+        renderAll();
+        if (activeFloorContext && activeFloorContext.bldg === entry.building && activeFloorContext.floor === entry.floor) {
+          renderFloorModalTasks();
+        }
+        reportWriteFailure(`⚠️ 寫入失敗：${entry.building} ${floorLabel} ${entry.task}，請檢查網路後重試`);
+      } finally {
+        activeWriteWorkers = Math.max(0, activeWriteWorkers - 1);
+        updateBackgroundWriteStatusUI();
+        pumpWriteQueue();
+      }
+    }
+
+    // 尚有未寫完項目時攔截關閉或重新整理網頁
+    window.addEventListener('beforeunload', e => {
+      if (hasPendingCloudWrites()) {
+        e.preventDefault();
+        e.returnValue = '尚有進度正在背景寫入雲端，確定要離開或重新整理嗎？';
+        return e.returnValue;
+      }
+    });
+
+    // ==========================================
     // 雲端雙向同步 (Google Apps Script)
     // ==========================================
-    async function syncFromCloud() {
+    async function syncFromCloud(isAuto = false) {
+      if (hasPendingCloudWrites()) {
+        if (!isAuto) {
+          showToast(`⏳ 尚有 ${pendingWriteMap.size} 筆進度正在背景寫入中，請稍候完成後再同步`);
+        }
+        return;
+      }
       const targetUrl = getEffectiveGasUrl();
       if (!targetUrl) {
         if (!isReadonlyMode) openCloudModal();
@@ -1060,6 +1338,11 @@
       try {
         const res = await fetch(`${targetUrl}?action=getAll`);
         const json = await res.json();
+        // 拉取回來期間若使用者開始點擊寫入，放棄覆蓋以免覆寫本地未完成操作
+        if (hasPendingCloudWrites()) {
+          updateBackgroundWriteStatusUI();
+          return;
+        }
         if (json.status === 'ok' && Array.isArray(json.sites) && json.sites.length > 0) {
           if (Array.isArray(json.archivedSites)) {
             archivedSites = [...new Set(json.archivedSites.map(n => String(n || '').trim()).filter(Boolean))];
@@ -1084,7 +1367,7 @@
             const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
             updateSyncUI('connected', isReadonlyMode
               ? `唯讀檢視・已同步即時進度（${timeStr}）`
-              : `已連線 Google 試算表（上次同步 ${timeStr}）`);
+              : `🟢 已連線 Google 試算表（${timeStr}）`);
             showToast('✅ 已同步最新雲端進度');
             if (!isReadonlyMode) {
               fetchPendingReports(true);
@@ -1140,7 +1423,7 @@
         const pct = calcSiteCompletion(site);
         return `
           <button onclick="switchSite(${idx})"
-            class="min-h-[42px] px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition active:scale-[0.98] flex items-center gap-2 border ${
+            class="min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition active:scale-[0.98] flex items-center gap-2 border ${
               isActive
                 ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 shadow-md shadow-emerald-950/40'
                 : 'bg-slate-800/90 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800'
@@ -1189,7 +1472,7 @@
       bar.querySelectorAll('.brush-btn').forEach(btn => {
         const b = btn.dataset.brush;
         const isActive = b === activeBrush;
-        btn.className = `brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition active:scale-95 flex items-center gap-1 ${isActive ? (activeStyleMap[b] || activeStyleMap.lock) : inactiveCls}`;
+        btn.className = `brush-btn px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition active:scale-95 flex items-center gap-1 ${isActive ? (activeStyleMap[b] || activeStyleMap.lock) : inactiveCls}`;
       });
     }
 
@@ -1198,7 +1481,7 @@
       activeBrush = brush;
       renderBrushToolbar();
       const hintMap = {
-        lock: '🔒 已切換為檢視鎖定（點格子開啟詳情、不誤改進度）',
+        lock: '🔒 已切換為檢視鎖定（滑動零誤觸；長按格子可看詳情／備註）',
         done: '🟢 畫筆：已完工（輕點蓋章，同格再點還原）',
         partial: '🟡 畫筆：跳戶／部分（輕點蓋章，同格再點還原）',
         issue: '🔴 畫筆：缺料／待修（輕點蓋章，同格再點還原）',
@@ -1211,6 +1494,7 @@
     function renderTaskSelector() {
       const site = sites[activeSiteIdx];
       const bar = document.getElementById('taskSelectorBar');
+      const section = document.getElementById('taskSelectorSection');
       const matrixBtn = document.getElementById('btnToggleMatrixMode');
       const matrixLbl = document.getElementById('matrixModeToggleLabel');
       const manageBtn = document.getElementById('btnManageTasks');
@@ -1221,6 +1505,7 @@
       }
 
       if (viewMode === 'overview') {
+        if (section) section.classList.add('hidden');
         bar.classList.add('hidden');
         if (matrixBtn) {
           matrixBtn.classList.remove('hidden');
@@ -1236,6 +1521,7 @@
       }
 
       if (matrixBtn) matrixBtn.classList.add('hidden');
+      if (section) section.classList.remove('hidden');
       bar.classList.remove('hidden');
 
       bar.innerHTML = site.tasks.map(t => {
@@ -1660,105 +1946,75 @@
 
         if (st.kind === 'cell') {
           handleCellTap(st.bldg, st.floor, st.task);
-        } else if (st.kind === 'floor-exempt') {
-          if (!isReadonlyMode) {
-            openFloorModal(st.bldg, st.floor);
-          }
         }
+        // st.kind === 'floor-exempt' 僅支援 400ms 長按開啟批次免施作彈窗，單點不觸發以避免捲動誤觸
       });
     }
 
-    async function handleCellTap(bldg, floor, taskName) {
+    function handleCellTap(bldg, floor, taskName) {
+      // 🔒 檢視鎖定或 ?readonly=1 唯讀模式下，單次輕點完全不執行任何動作（僅保留長按開啟詳情抽屜）
+      if (isReadonlyMode || activeBrush === 'lock') {
+        return;
+      }
+
       const site = sites[activeSiteIdx];
       if (!site || !taskName) return;
       const siteName = site.name;
       const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
       const rec = site.data?.[bldg]?.[taskName]?.[floor] || null;
-      const curStatus = rec?.status || 'none';
-
-      // 唯讀模式：僅顯示純文字提示，絕不改動資料
-      if (isReadonlyMode) {
-        const stMap = { done: '已完工', partial: '跳戶/部分', issue: '缺料/待修', exempt: '不必施作', none: '未施作' };
-        const datePart = curStatus !== 'exempt' && rec?.date ? `（${rec.date}）` : '';
-        showToast(`🔒 唯讀模式｜${bldg} ${floorLabel} ${taskName}：${stMap[curStatus] || '未施作'}${datePart}`);
-        return;
-      }
-
-      // 🔒 檢視鎖定模式：開啟該格詳情／備註抽屜，不改動進度
-      if (activeBrush === 'lock') {
-        openFloorModal(bldg, floor, taskName);
-        return;
-      }
-
+      const baselineBeforeTap = normalizeCellSnapshot(rec);
       const cellKey = `${siteName}|${bldg}|${floor}|${taskName}`;
-      site.data = site.data || {};
-      site.data[bldg] = site.data[bldg] || {};
-      site.data[bldg][taskName] = site.data[bldg][taskName] || {};
 
       const existingSnap = cellPrevStateMap.get(cellKey);
 
-      // 情況 A：同一個格子、用同一顆畫筆連續點第二下 → 完整還原為點擊前原始狀態（含原狀態、原日期與原備註）
+      // 情況 A：同一個格子、用同一顆畫筆連續點第二下 → 完整還原為點擊前原始狀態（600ms 內自動抵銷佇列不發網路請求）
       if (existingSnap && existingSnap.appliedBrush === activeBrush) {
         cellPrevStateMap.delete(cellKey);
-        if (existingSnap.status === 'none') {
-          delete site.data[bldg][taskName][floor];
-        } else if (existingSnap.status === 'exempt') {
-          site.data[bldg][taskName][floor] = { status: 'exempt', date: '╱' };
-        } else {
-          const restoredLabel = existingSnap.fullDate || (existingSnap.note ? `${existingSnap.date}(${existingSnap.note})` : existingSnap.date);
-          site.data[bldg][taskName][floor] = { status: existingSnap.status, date: restoredLabel };
-        }
-
+        const restoredState = {
+          status: existingSnap.status,
+          date: existingSnap.date,
+          note: existingSnap.note,
+          fullDate: existingSnap.fullDate || (existingSnap.note ? `${existingSnap.date}(${existingSnap.note})` : existingSnap.date)
+        };
+        applyLocalCellState(siteName, bldg, taskName, floor, restoredState);
         saveLocal();
         renderAll();
         showToast(`↩️ 已恢復原狀態（${bldg} ${floorLabel} ${taskName}）`);
-
-        const restoreDate = (existingSnap.status === 'none' || existingSnap.status === 'exempt') ? '' : existingSnap.date;
-        const restoreNote = (existingSnap.status === 'none' || existingSnap.status === 'exempt') ? '' : existingSnap.note;
-        const ok = await pushCellToCloud(siteName, bldg, taskName, floor, existingSnap.status, restoreDate, restoreNote);
-        if (ok) {
-          promoteSiteToFront(siteName);
-        }
+        enqueueCellCloudWrite(siteName, bldg, floor, taskName, baselineBeforeTap, restoredState);
         return;
       }
 
-      // 情況 B：第一次點擊該格，或中途切換了另一顆畫筆後再點該格 → 儲存當下狀態快照並套用目前畫筆
-      const parsedCur = parseCellDateAndNote(rec);
+      // 情況 B：第一次點擊該格，或中途切換了另一顆畫筆後再點該格 → 儲存當下狀態快照並樂觀套用目前畫筆
       cellPrevStateMap.set(cellKey, {
-        status: curStatus,
-        date: parsedCur.date,
-        note: parsedCur.note,
-        fullDate: rec?.date || '',
+        status: baselineBeforeTap.status,
+        date: baselineBeforeTap.date,
+        note: baselineBeforeTap.note,
+        fullDate: baselineBeforeTap.fullDate,
         appliedBrush: activeBrush
       });
 
       const nextStatus = activeBrush;
       const today = getTodayMD();
-      let cloudDate = '';
-      let cloudNote = '';
-
+      let nextState;
       if (nextStatus === 'none') {
-        delete site.data[bldg][taskName][floor];
+        nextState = { status: 'none', date: '', note: '', fullDate: '' };
       } else if (nextStatus === 'exempt') {
-        site.data[bldg][taskName][floor] = { status: 'exempt', date: '╱' };
+        nextState = { status: 'exempt', date: '', note: '', fullDate: '╱' };
       } else {
         // 已完工 / 跳戶 / 缺料待修：填入今日日期並保留既有備註
-        cloudDate = today;
-        cloudNote = parsedCur.note;
-        const fullLabel = cloudNote ? `${today}(${cloudNote})` : today;
-        site.data[bldg][taskName][floor] = { status: nextStatus, date: fullLabel };
+        const keepNote = baselineBeforeTap.note || '';
+        const fullLabel = keepNote ? `${today}(${keepNote})` : today;
+        nextState = { status: nextStatus, date: today, note: keepNote, fullDate: fullLabel };
       }
 
+      applyLocalCellState(siteName, bldg, taskName, floor, nextState);
       saveLocal();
       renderAll();
 
       const labelMap = { done: '🟢 已完工', partial: '🟡 跳戶', issue: '🔴 缺料/待修', none: '⬜ 未施作', exempt: '⬛╱ 不必施作' };
       showToast(`${bldg} ${floorLabel} ${taskName} → ${labelMap[nextStatus] || nextStatus}（再點還原）`);
 
-      const ok = await pushCellToCloud(siteName, bldg, taskName, floor, nextStatus, cloudDate, cloudNote);
-      if (ok) {
-        promoteSiteToFront(siteName);
-      }
+      enqueueCellCloudWrite(siteName, bldg, floor, taskName, baselineBeforeTap, nextState);
     }
 
     async function handleFloorClick(bldg, floor) {
@@ -1852,7 +2108,7 @@
       }).join('');
     }
 
-    async function confirmBatchExemptSave() {
+    function confirmBatchExemptSave() {
       if (!batchExemptContext || batchExemptSaving) return;
       const { siteName, bldg, floor, selectedSet } = batchExemptContext;
       const site = sites.find(s => s.name === siteName);
@@ -1860,12 +2116,13 @@
 
       const changes = [];
       (site.tasks || []).forEach(t => {
-        const curSt = site.data?.[bldg]?.[t]?.[floor]?.status || 'none';
+        const curRec = site.data?.[bldg]?.[t]?.[floor] || null;
+        const curSt = curRec?.status || 'none';
         const wantExempt = selectedSet.has(t);
         if (wantExempt && curSt !== 'exempt') {
-          changes.push({ task: t, nextStatus: 'exempt' });
+          changes.push({ task: t, baseline: normalizeCellSnapshot(curRec), nextState: { status: 'exempt', date: '', note: '', fullDate: '╱' } });
         } else if (!wantExempt && curSt === 'exempt') {
-          changes.push({ task: t, nextStatus: 'none' });
+          changes.push({ task: t, baseline: normalizeCellSnapshot(curRec), nextState: { status: 'none', date: '', note: '', fullDate: '' } });
         }
       });
 
@@ -1875,46 +2132,18 @@
         return;
       }
 
-      batchExemptSaving = true;
-      const btnSave = document.getElementById('btnSaveBatchExempt');
-      const btnCancel = document.getElementById('btnCancelBatchExempt');
-      if (btnSave) btnSave.disabled = true;
-      if (btnCancel) btnCancel.disabled = true;
+      // 樂觀立即更新本地資料與畫面，並交由背景佇列（Max Concurrency = 2）非同步寫回試算表
+      changes.forEach(ch => {
+        applyLocalCellState(siteName, bldg, ch.task, floor, ch.nextState);
+        cellPrevStateMap.delete(`${siteName}|${bldg}|${floor}|${ch.task}`);
+        enqueueCellCloudWrite(siteName, bldg, floor, ch.task, ch.baseline, ch.nextState, { immediate: true });
+      });
 
-      try {
-        site.data = site.data || {};
-        site.data[bldg] = site.data[bldg] || {};
-
-        for (let i = 0; i < changes.length; i++) {
-          const ch = changes[i];
-          if (btnSave) btnSave.textContent = `儲存中 (${i + 1}/${changes.length})...`;
-          site.data[bldg][ch.task] = site.data[bldg][ch.task] || {};
-          if (ch.nextStatus === 'exempt') {
-            site.data[bldg][ch.task][floor] = { status: 'exempt', date: '╱' };
-          } else {
-            delete site.data[bldg][ch.task][floor];
-          }
-          cellPrevStateMap.delete(`${siteName}|${bldg}|${floor}|${ch.task}`);
-          if (gasUrl) {
-            await pushCellToCloud(siteName, bldg, ch.task, floor, ch.nextStatus, '', '');
-          }
-        }
-
-        saveLocal();
-        renderAll();
-        promoteSiteToFront(siteName);
-        batchExemptSaving = false;
-        closeBatchExemptModal();
-        const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
-        showToast(`✅ 已更新 ${bldg} ${floorLabel} 不必施作設定（共 ${changes.length} 項）`);
-      } catch (err) {
-        console.error(err);
-        showToast(`❌ 批次更新發生錯誤：${err.message || '請稍後重試'}`);
-      } finally {
-        batchExemptSaving = false;
-        if (btnSave) { btnSave.disabled = false; btnSave.textContent = '💾 儲存設定'; }
-        if (btnCancel) btnCancel.disabled = false;
-      }
+      saveLocal();
+      renderAll();
+      closeBatchExemptModal();
+      const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
+      showToast(`✅ 已更新 ${bldg} ${floorLabel} 不必施作（共 ${changes.length} 項，背景同步中）`);
     }
 
     function openFloorModal(bldg, floor, focusTask = '') {
@@ -1983,40 +2212,35 @@
       }).join('');
     }
 
-    async function cycleModalTask(task) {
+    function cycleModalTask(task) {
       if (!activeFloorContext) return;
       const { bldg, floor } = activeFloorContext;
       const site = sites[activeSiteIdx];
       const siteName = site.name;
-      site.data[bldg] = site.data[bldg] || {};
-      site.data[bldg][task] = site.data[bldg][task] || {};
-
-      const cur = site.data[bldg][task][floor]?.status || 'none';
+      const curRec = site.data?.[bldg]?.[task]?.[floor] || null;
+      const cur = curRec?.status || 'none';
       if (cur === 'exempt') {
         showToast('⛔ 此格為不必施作，請使用上方「⬜ 未施作」等畫筆按鈕修改');
         return;
       }
+
+      const baselineState = normalizeCellSnapshot(curRec);
       const order = ['none', 'done', 'partial', 'issue'];
       const nextStatus = order[(order.indexOf(cur) + 1) % order.length];
       const dateVal = document.getElementById('modalDateInput').value.trim() || getTodayMD();
       const noteVal = document.getElementById('modalNoteInput').value.trim();
       const fullLabel = noteVal ? `${dateVal}(${noteVal})` : dateVal;
+      const nextState = nextStatus === 'none'
+        ? { status: 'none', date: '', note: '', fullDate: '' }
+        : { status: nextStatus, date: dateVal, note: noteVal, fullDate: fullLabel };
 
-      if (nextStatus === 'none') {
-        delete site.data[bldg][task][floor];
-      } else {
-        site.data[bldg][task][floor] = { status: nextStatus, date: fullLabel };
-      }
+      applyLocalCellState(siteName, bldg, task, floor, nextState);
       cellPrevStateMap.delete(`${siteName}|${bldg}|${floor}|${task}`);
 
       saveLocal();
       renderFloorModalTasks();
       renderAll();
-      const ok = await pushCellToCloud(siteName, bldg, task, floor, nextStatus, nextStatus === 'none' ? '' : dateVal, nextStatus === 'none' ? '' : noteVal);
-      if (ok) {
-        promoteSiteToFront(siteName);
-        renderFloorModalTasks();
-      }
+      enqueueCellCloudWrite(siteName, bldg, floor, task, baselineState, nextState);
     }
 
     // 雲端設定 Modal
