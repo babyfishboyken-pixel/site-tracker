@@ -19,7 +19,7 @@
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v8`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v9`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -149,7 +149,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v8'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v9'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -341,6 +341,17 @@
   - **斷線自動重試機制（`postGasJsonWithRetry`）**：核准過程中的 `addTask`、`updateCell` 與 `resolveWorkerReport` 皆設定單次逾時上限 `6 秒`，遇斷線或逾時自動間隔 `1 秒` 重試、最多重試 `2 次`（共最多嘗試 `3 次`）；寫入過程鎖定按鈕並即時更新進度（`寫入中 (i/N)...`／`訊號不穩，重試中 (i/N)...`）。
   - **嚴格「100% 網路成功才結案」防呆**：寫入迴圈中任一格重試 2 次仍因網路錯誤或逾時失敗時，**立刻中止迴圈且絕不呼叫 `resolveWorkerReport` 消單**，保留該筆為待審核狀態並跳出明確提示視窗告知已寫入前 X 格、待訊號穩定再重按核准補齊；若全部網路請求皆成功、僅極少數儲存格回傳 `not_found`，則照常結案避免卡死，並跳出提醒清單列出未找到的樓層／工項供手動確認。
   - **待審核偵測新工項與一鍵自動新增**：審核卡片自動比對工班填寫的工項與案場既有 `tasks`，遇總表尚未建立的工項時標示 `⚠️ 總表尚未建立此工項`，預設勾選 `➕ 自動新增此工項（取代「補」欄）並寫入總表`（同時提供「對應至既有工項」下拉或取消勾選略過）；核准時針對同案場相同新工項僅呼叫一次 `addTask`（含重試）並即時更新前端快取與預覽圖卡，成功後再接續寫入各樓層 `updateCell`，最後觸發 `promoteSiteToFront()` 案場置頂並跳出正式核准圖卡視窗。
+
+### 5.8 案場與工項管理 API（`renameSite` / `archiveSite` / `renameTask` / `deleteTask`）
+- **統一請求方式**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`、`redirect: 'follow'`，透過 `postGasJsonWithRetry` 讀取回應 JSON）。
+- **修改案場名稱（`renameSite`）**：`{ action: "renameSite", oldName, newName }`
+  - 後端檢查新名稱未重複後呼叫 `sheet.setName(newName)`；若存在 `工班回報待審核` 分頁，同步將 `審核狀態 === '待審核'` 且 `案場 === oldName` 的列更新為 `newName`。前端同步更新 `sites`、`site_tracker_recent_order` 與記憶體待審核卡片。
+- **封存完工案場（`archiveSite`）**：`{ action: "archiveSite", siteName }`
+  - 後端將分頁更名為 `'[已完工] ' + siteName` 並呼叫 `sheet.hideSheet()` 隱藏保存（**絕不物理刪除資料**）；`getAll` 與前端皆自動過濾以 `[已完工]` 開頭或處於隱藏狀態的分頁。
+- **修改工項名稱（`renameTask`）**：`{ action: "renameTask", siteName, oldTaskName, newTaskName }`
+  - 後端掃描該工作表所有棟別區塊，將所有等於 `oldTaskName` 的工項儲存格改為 `newTaskName`，完整保留右側所有樓層進度狀態與備註。
+- **刪除施工工項（`deleteTask`）**：`{ action: "deleteTask", siteName, taskName }`
+  - 前端若偵測該工項已有進度紀錄，強制跳出紅色二次確認警告（須勾選確認框才可刪除）；後端掃描該工作表所有棟別區塊，清空該工項列右側所有樓層進度儲存格（含內容與底色），並將工項名稱儲存格還原為 `'補'`，維持表格列數結構不位移供日後 `＋ 工項` 重複使用。
 
 ---
 

@@ -120,6 +120,10 @@
             class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
             ＋ 工項
           </button>
+          <button onclick="openManageTasksModal()"
+            class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">
+            🛠️ 管理
+          </button>
         </div>
       </div>
 
@@ -218,6 +222,25 @@
         <h3 class="text-base font-bold text-white">⚙️ 系統管理與離線備份</h3>
         <button onclick="document.getElementById('menuModal').classList.add('hidden')" class="text-slate-400 hover:text-white">✕</button>
       </div>
+
+      <!-- 案場管理區塊 -->
+      <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span class="font-bold text-slate-400">🏗️ 案場管理</span>
+          <span id="menuCurrentSiteName" class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-extrabold truncate max-w-[180px]">—</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="openRenameSiteModal()"
+            class="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300 flex items-center justify-center gap-1">
+            <span>✏️</span><span>修改案場名稱</span>
+          </button>
+          <button onclick="openArchiveSiteModal()"
+            class="py-2 px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-bold text-amber-300 flex items-center justify-center gap-1">
+            <span>📦</span><span>封存完工案場</span>
+          </button>
+        </div>
+      </div>
+
       <button onclick="exportJsonBackup()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-left text-xs font-semibold text-slate-200 flex items-center justify-between">
         <span>💾 下載全部工地 JSON 備份檔</span><span>→</span>
       </button>
@@ -367,6 +390,109 @@
         <button onclick="closeApprovedCardModal()" class="w-full px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">
           完成關閉
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 修改案場名稱 Modal -->
+  <div id="renameSiteModal" class="fixed inset-0 z-[55] hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-sky-500/40 w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">✏️ 修改案場名稱</h3>
+        <button onclick="closeRenameSiteModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-400 leading-relaxed">
+        目前案場：<strong id="renameSiteOldLabel" class="text-emerald-300"></strong><br />
+        將同步修改試算表分頁名稱、待審核紀錄與本機置頂排序。
+      </p>
+      <input type="text" id="renameSiteInput" placeholder="請輸入新的案場名稱"
+        class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-sm text-white" />
+      <div class="flex justify-end gap-2 pt-1">
+        <button onclick="closeRenameSiteModal()" id="btnCancelRenameSite" class="px-3.5 py-2 rounded-xl bg-slate-800 text-xs text-slate-300">取消</button>
+        <button onclick="confirmRenameSite()" id="btnConfirmRenameSite" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white">確認更名</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 封存完工案場確認 Modal -->
+  <div id="archiveSiteModal" class="fixed inset-0 z-[55] hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-amber-500/50 w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-amber-300">📦 封存完工案場</h3>
+        <button onclick="closeArchiveSiteModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-200 leading-relaxed">
+        確定要封存 <strong id="archiveSiteTargetLabel" class="text-white"></strong> 嗎？
+      </p>
+      <div class="rounded-xl bg-amber-500/10 border border-amber-400/40 p-3 text-[11px] text-amber-200 leading-relaxed">
+        • 試算表分頁將更名為 <code class="text-amber-300">[已完工] 原名稱</code> 並自動隱藏，<strong>絕不刪除任何歷史資料</strong>。<br />
+        • 封存後將從主看板分頁與工班回報選單中隱藏。
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button onclick="closeArchiveSiteModal()" id="btnCancelArchiveSite" class="px-3.5 py-2 rounded-xl bg-slate-800 text-xs text-slate-300">取消</button>
+        <button onclick="confirmArchiveSite()" id="btnConfirmArchiveSite" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold">確認封存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 工項管理 Modal -->
+  <div id="manageTasksModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[88vh] flex flex-col shadow-2xl">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h3 id="manageTasksTitle" class="text-base font-bold text-white truncate">🛠️ 工項管理</h3>
+          <p class="text-[11px] text-slate-400 mt-0.5">改名會同步更新該案場所有棟別；刪除會還原為「補」欄保留表格結構</p>
+        </div>
+        <button onclick="closeManageTasksModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0">✕</button>
+      </div>
+      <div id="manageTasksList" class="p-3 sm:p-4 overflow-y-auto space-y-2 flex-1">
+        <!-- 動態生成目前案場所有工項列 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- 修改工項名稱 Modal -->
+  <div id="renameTaskModal" class="fixed inset-0 z-[55] hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-sky-500/40 w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">✏️ 修改工項名稱</h3>
+        <button onclick="closeRenameTaskModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-400">
+        原工項名稱：<strong id="renameTaskOldLabel" class="text-sky-300"></strong>（將同步更新該案場所有棟別並保留全部既有進度）
+      </p>
+      <input type="text" id="renameTaskInput" placeholder="請輸入新的工項名稱"
+        class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-sm text-white" />
+      <div class="flex justify-end gap-2 pt-1">
+        <button onclick="closeRenameTaskModal()" id="btnCancelRenameTask" class="px-3.5 py-2 rounded-xl bg-slate-800 text-xs text-slate-300">取消</button>
+        <button onclick="confirmRenameTask()" id="btnConfirmRenameTask" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white">確認更名</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 刪除工項確認 Modal（有進度時顯示紅色二次危險警告） -->
+  <div id="deleteTaskModal" class="fixed inset-0 z-[55] hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-red-500/60 w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-red-400">🗑️ 刪除施工工項</h3>
+        <button onclick="closeDeleteTaskModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-200 leading-relaxed">
+        確定要刪除 <strong id="deleteTaskSiteLabel" class="text-emerald-300"></strong> 的工項「<strong id="deleteTaskNameLabel" class="text-white"></strong>」嗎？
+      </p>
+      <div id="deleteTaskDangerBox" class="hidden rounded-xl bg-red-500/15 border border-red-500 p-3 space-y-2.5 text-xs text-red-200">
+        <div id="deleteTaskDangerText" class="font-extrabold text-red-300 leading-relaxed"></div>
+        <label class="flex items-start gap-2 cursor-pointer text-[11px] font-bold text-white select-none">
+          <input type="checkbox" id="deleteTaskDangerCheck" onchange="updateDeleteTaskConfirmBtn()" class="w-4 h-4 mt-0.5 accent-red-500 rounded shrink-0" />
+          <span>我已確認要清空上述進度紀錄，並將此工項還原為「補」欄</span>
+        </label>
+      </div>
+      <div id="deleteTaskSafeBox" class="hidden rounded-xl bg-slate-800/80 border border-slate-700 p-3 text-[11px] text-slate-300">
+        此工項目前尚無進度紀錄，刪除後將於試算表還原為「補」欄供日後「＋ 工項」重複使用。
+      </div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button onclick="closeDeleteTaskModal()" id="btnCancelDeleteTask" class="px-3.5 py-2 rounded-xl bg-slate-800 text-xs text-slate-300">取消</button>
+        <button onclick="confirmDeleteTask()" id="btnConfirmDeleteTask" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-extrabold text-white">確認刪除</button>
       </div>
     </div>
   </div>
@@ -582,7 +708,7 @@
         const res = await fetch(`${gasUrl}?action=getAll`);
         const json = await res.json();
         if (json.status === 'ok' && Array.isArray(json.sites) && json.sites.length > 0) {
-          const validSites = json.sites.filter(s => s && s.name !== '工班回報待審核');
+          const validSites = json.sites.filter(s => s && s.name && s.name !== '工班回報待審核' && !s.name.startsWith('[已完工]'));
           if (validSites.length > 0) {
             const prevName = sites[activeSiteIdx]?.name;
             sites = applyRecentSiteOrder(validSites);
@@ -1005,9 +1131,428 @@
       }
     }
 
-    // 系統管理
+    // 系統管理與案場管理（改名／封存）
     function openMenuModal() {
+      const site = sites[activeSiteIdx];
+      const lbl = document.getElementById('menuCurrentSiteName');
+      if (lbl) lbl.textContent = site?.name || '無案場';
       document.getElementById('menuModal').classList.remove('hidden');
+    }
+
+    function openRenameSiteModal() {
+      const site = sites[activeSiteIdx];
+      if (!site) {
+        showToast('⚠️ 目前沒有可更名的案場');
+        return;
+      }
+      document.getElementById('menuModal').classList.add('hidden');
+      document.getElementById('renameSiteOldLabel').textContent = site.name;
+      document.getElementById('renameSiteInput').value = site.name;
+      document.getElementById('renameSiteModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('renameSiteInput').focus(), 60);
+    }
+
+    function closeRenameSiteModal() {
+      document.getElementById('renameSiteModal').classList.add('hidden');
+    }
+
+    async function confirmRenameSite() {
+      const site = sites[activeSiteIdx];
+      if (!site) return;
+      const oldName = site.name;
+      const newName = document.getElementById('renameSiteInput').value.trim();
+
+      if (!newName) {
+        showToast('⚠️ 請輸入新的案場名稱');
+        return;
+      }
+      if (newName === oldName) {
+        closeRenameSiteModal();
+        return;
+      }
+      if (newName.startsWith('[已完工]')) {
+        showToast('⚠️ 案場名稱不可使用「[已完工]」前綴，封存請改用封存功能');
+        return;
+      }
+      if (sites.some(s => s.name === newName)) {
+        showToast(`⚠️ 案場「${newName}」已存在，請使用其他名稱`);
+        return;
+      }
+
+      const btn = document.getElementById('btnConfirmRenameSite');
+      const btnCancel = document.getElementById('btnCancelRenameSite');
+      btn.disabled = true;
+      btnCancel.disabled = true;
+      btn.textContent = '更新中...';
+
+      try {
+        if (gasUrl) {
+          const res = await postGasJsonWithRetry(
+            { action: 'renameSite', oldName, newName },
+            { timeoutMs: 8000, maxRetries: 1, retryDelayMs: 1000 }
+          );
+          if (!res.networkOk) {
+            throw new Error('連線逾時或網路不穩，修改案場名稱失敗');
+          }
+          if (res.data && res.data.status !== 'ok') {
+            throw new Error(res.data.message || '試算表改名失敗');
+          }
+        }
+
+        // 同步更新前端資料、localStorage 置頂排序與記憶體中的待審核分組
+        site.name = newName;
+        const recentOrder = getRecentSiteOrder().map(n => (n === oldName ? newName : n));
+        const dedupOrder = [...new Set(recentOrder)];
+        saveRecentSiteOrder(dedupOrder);
+
+        if (Array.isArray(pendingGroups) && pendingGroups.length > 0) {
+          pendingGroups.forEach(g => {
+            let changed = false;
+            g.rows.forEach(r => {
+              if (r.siteName === oldName) {
+                r.siteName = newName;
+                changed = true;
+              }
+            });
+            if (changed) {
+              syncGroupNewTaskConfigs(g);
+              g.cardDataUrl = buildGroupPreviewCardDataUrl(g);
+            }
+          });
+        }
+
+        saveLocal();
+        renderAll();
+        closeRenameSiteModal();
+        showToast(`✅ 案場已更名為「${newName}」`);
+      } catch (err) {
+        console.error(err);
+        showToast(`❌ ${err.message || '修改案場名稱失敗'}`);
+      } finally {
+        btn.disabled = false;
+        btnCancel.disabled = false;
+        btn.textContent = '確認更名';
+      }
+    }
+
+    function openArchiveSiteModal() {
+      const site = sites[activeSiteIdx];
+      if (!site) {
+        showToast('⚠️ 目前沒有可封存的案場');
+        return;
+      }
+      if (sites.length <= 1) {
+        showToast('⚠️ 目前僅剩最後一個案場，無法封存');
+        return;
+      }
+      document.getElementById('menuModal').classList.add('hidden');
+      document.getElementById('archiveSiteTargetLabel').textContent = site.name;
+      document.getElementById('archiveSiteModal').classList.remove('hidden');
+    }
+
+    function closeArchiveSiteModal() {
+      document.getElementById('archiveSiteModal').classList.add('hidden');
+    }
+
+    async function confirmArchiveSite() {
+      const site = sites[activeSiteIdx];
+      if (!site) return;
+      const siteName = site.name;
+
+      const btn = document.getElementById('btnConfirmArchiveSite');
+      const btnCancel = document.getElementById('btnCancelArchiveSite');
+      btn.disabled = true;
+      btnCancel.disabled = true;
+      btn.textContent = '封存中...';
+
+      try {
+        if (gasUrl) {
+          const res = await postGasJsonWithRetry(
+            { action: 'archiveSite', siteName },
+            { timeoutMs: 8000, maxRetries: 1, retryDelayMs: 1000 }
+          );
+          if (!res.networkOk) {
+            throw new Error('連線逾時或網路不穩，封存案場失敗');
+          }
+          if (res.data && res.data.status !== 'ok') {
+            throw new Error(res.data.message || '試算表封存失敗');
+          }
+        }
+
+        sites = sites.filter(s => s.name !== siteName);
+        saveRecentSiteOrder(getRecentSiteOrder().filter(n => n !== siteName));
+        activeSiteIdx = 0;
+        if (sites[0] && !sites[0].tasks.includes(selectedTask)) {
+          selectedTask = sites[0].tasks[0] || '';
+        }
+
+        saveLocal();
+        renderAll();
+        scrollSiteTabsToFront();
+        closeArchiveSiteModal();
+        showToast(`📦 已封存完工案場「${siteName}」`);
+      } catch (err) {
+        console.error(err);
+        showToast(`❌ ${err.message || '封存案場失敗'}`);
+      } finally {
+        btn.disabled = false;
+        btnCancel.disabled = false;
+        btn.textContent = '確認封存';
+      }
+    }
+
+    // ==========================================
+    // 工項管理（改名／刪除，同步寫回試算表）
+    // ==========================================
+    let renameTaskContext = null; // { siteName, oldTaskName }
+    let deleteTaskContext = null; // { siteName, taskName, progressCount }
+
+    function calcTaskProgressCount(site, taskName) {
+      let count = 0;
+      if (!site || !site.data) return 0;
+      (site.buildings || []).forEach(b => {
+        const taskMap = site.data?.[b]?.[taskName];
+        if (!taskMap) return;
+        Object.values(taskMap).forEach(rec => {
+          if (rec && rec.status && rec.status !== 'none') count++;
+        });
+      });
+      return count;
+    }
+
+    function openManageTasksModal() {
+      const site = sites[activeSiteIdx];
+      if (!site) return;
+      document.getElementById('manageTasksTitle').textContent = `🛠️ 工項管理 — ${site.name}`;
+      renderManageTasksList();
+      document.getElementById('manageTasksModal').classList.remove('hidden');
+    }
+
+    function closeManageTasksModal() {
+      document.getElementById('manageTasksModal').classList.add('hidden');
+    }
+
+    function renderManageTasksList() {
+      const site = sites[activeSiteIdx];
+      const container = document.getElementById('manageTasksList');
+      if (!site || !Array.isArray(site.tasks) || site.tasks.length === 0) {
+        container.innerHTML = `<div class="py-8 text-center text-xs text-slate-400">目前案場尚未建立任何工項</div>`;
+        return;
+      }
+
+      container.innerHTML = site.tasks.map((taskName, tIdx) => {
+        const cnt = calcTaskProgressCount(site, taskName);
+        return `
+          <div class="rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-white truncate">${tIdx + 1}. ${escapeHtml(taskName)}</div>
+              <div class="text-[11px] mt-0.5 ${cnt > 0 ? 'text-emerald-400 font-semibold' : 'text-slate-500'}">
+                ${cnt > 0 ? `已有進度：${cnt} 層` : '尚無進度紀錄'}
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="openRenameTaskModal(${tIdx})"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300">
+                改名
+              </button>
+              <button type="button" onclick="openDeleteTaskModal(${tIdx})"
+                class="px-2.5 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-xs font-bold text-red-300">
+                刪除
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openRenameTaskModal(taskIdx) {
+      const site = sites[activeSiteIdx];
+      const oldTaskName = site?.tasks?.[taskIdx];
+      if (!site || !oldTaskName) return;
+      renameTaskContext = { siteName: site.name, oldTaskName };
+      document.getElementById('renameTaskOldLabel').textContent = oldTaskName;
+      document.getElementById('renameTaskInput').value = oldTaskName;
+      document.getElementById('renameTaskModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('renameTaskInput').focus(), 60);
+    }
+
+    function closeRenameTaskModal() {
+      document.getElementById('renameTaskModal').classList.add('hidden');
+      renameTaskContext = null;
+    }
+
+    async function confirmRenameTask() {
+      if (!renameTaskContext) return;
+      const { siteName, oldTaskName } = renameTaskContext;
+      const newTaskName = document.getElementById('renameTaskInput').value.trim();
+      const site = sites.find(s => s.name === siteName);
+      if (!site) return;
+
+      if (!newTaskName) {
+        showToast('⚠️ 請輸入新的工項名稱');
+        return;
+      }
+      if (newTaskName === '補') {
+        showToast('⚠️ 不可命名為系統保留字「補」');
+        return;
+      }
+      if (newTaskName === oldTaskName) {
+        closeRenameTaskModal();
+        return;
+      }
+      if (site.tasks.includes(newTaskName)) {
+        showToast(`⚠️ 工項「${newTaskName}」已存在於此案場`);
+        return;
+      }
+
+      const btn = document.getElementById('btnConfirmRenameTask');
+      const btnCancel = document.getElementById('btnCancelRenameTask');
+      btn.disabled = true;
+      btnCancel.disabled = true;
+      btn.textContent = '更新中...';
+
+      try {
+        if (gasUrl) {
+          const res = await postGasJsonWithRetry(
+            { action: 'renameTask', siteName, oldTaskName, newTaskName },
+            { timeoutMs: 8000, maxRetries: 1, retryDelayMs: 1000 }
+          );
+          if (!res.networkOk) {
+            throw new Error('連線逾時或網路不穩，工項改名失敗');
+          }
+          if (res.data && res.data.status !== 'ok') {
+            throw new Error(res.data.message || '試算表工項改名失敗');
+          }
+        }
+
+        // 同步更名該案場所有棟別的該工項並完整保留既有進度
+        const idx = site.tasks.indexOf(oldTaskName);
+        if (idx >= 0) site.tasks[idx] = newTaskName;
+
+        (site.buildings || []).forEach(b => {
+          if (site.data?.[b]?.[oldTaskName]) {
+            site.data[b][newTaskName] = site.data[b][oldTaskName];
+            delete site.data[b][oldTaskName];
+          }
+        });
+
+        if (selectedTask === oldTaskName) {
+          selectedTask = newTaskName;
+        }
+
+        promoteSiteToFront(siteName);
+        renderManageTasksList();
+        closeRenameTaskModal();
+        showToast(`✅ 已將工項「${oldTaskName}」更名為「${newTaskName}」`);
+      } catch (err) {
+        console.error(err);
+        showToast(`❌ ${err.message || '工項改名失敗'}`);
+      } finally {
+        btn.disabled = false;
+        btnCancel.disabled = false;
+        btn.textContent = '確認更名';
+      }
+    }
+
+    function openDeleteTaskModal(taskIdx) {
+      const site = sites[activeSiteIdx];
+      const taskName = site?.tasks?.[taskIdx];
+      if (!site || !taskName) return;
+      const progressCount = calcTaskProgressCount(site, taskName);
+      deleteTaskContext = { siteName: site.name, taskName, progressCount };
+
+      document.getElementById('deleteTaskSiteLabel').textContent = site.name;
+      document.getElementById('deleteTaskNameLabel').textContent = taskName;
+
+      const dangerBox = document.getElementById('deleteTaskDangerBox');
+      const safeBox = document.getElementById('deleteTaskSafeBox');
+      const checkEl = document.getElementById('deleteTaskDangerCheck');
+
+      checkEl.checked = false;
+      if (progressCount > 0) {
+        document.getElementById('deleteTaskDangerText').textContent =
+          `🚨 危險警告：此工項目前已有 ${progressCount} 層進度紀錄！刪除後將清空所有棟別的進度並於試算表還原為「補」欄，此操作無法復原。`;
+        dangerBox.classList.remove('hidden');
+        safeBox.classList.add('hidden');
+      } else {
+        dangerBox.classList.add('hidden');
+        safeBox.classList.remove('hidden');
+      }
+
+      updateDeleteTaskConfirmBtn();
+      document.getElementById('deleteTaskModal').classList.remove('hidden');
+    }
+
+    function updateDeleteTaskConfirmBtn() {
+      const btn = document.getElementById('btnConfirmDeleteTask');
+      if (!deleteTaskContext) return;
+      const needCheck = deleteTaskContext.progressCount > 0;
+      const checked = document.getElementById('deleteTaskDangerCheck').checked;
+      const disabled = needCheck && !checked;
+      btn.disabled = disabled;
+      btn.classList.toggle('opacity-45', disabled);
+      btn.classList.toggle('cursor-not-allowed', disabled);
+    }
+
+    function closeDeleteTaskModal() {
+      document.getElementById('deleteTaskModal').classList.add('hidden');
+      deleteTaskContext = null;
+    }
+
+    async function confirmDeleteTask() {
+      if (!deleteTaskContext) return;
+      const { siteName, taskName, progressCount } = deleteTaskContext;
+      if (progressCount > 0 && !document.getElementById('deleteTaskDangerCheck').checked) {
+        showToast('⚠️ 請先勾選紅色確認框再刪除');
+        return;
+      }
+
+      const site = sites.find(s => s.name === siteName);
+      if (!site) return;
+
+      const btn = document.getElementById('btnConfirmDeleteTask');
+      const btnCancel = document.getElementById('btnCancelDeleteTask');
+      btn.disabled = true;
+      btnCancel.disabled = true;
+      btn.textContent = '刪除中...';
+
+      try {
+        if (gasUrl) {
+          const res = await postGasJsonWithRetry(
+            { action: 'deleteTask', siteName, taskName },
+            { timeoutMs: 8000, maxRetries: 1, retryDelayMs: 1000 }
+          );
+          if (!res.networkOk) {
+            throw new Error('連線逾時或網路不穩，刪除工項失敗');
+          }
+          if (res.data && res.data.status !== 'ok') {
+            throw new Error(res.data.message || '試算表刪除工項失敗');
+          }
+        }
+
+        site.tasks = site.tasks.filter(t => t !== taskName);
+        (site.buildings || []).forEach(b => {
+          if (site.data?.[b]?.[taskName]) {
+            delete site.data[b][taskName];
+          }
+        });
+
+        if (selectedTask === taskName) {
+          selectedTask = site.tasks[0] || '';
+        }
+
+        promoteSiteToFront(siteName);
+        renderManageTasksList();
+        closeDeleteTaskModal();
+        showToast(`🗑️ 已刪除工項「${taskName}」（試算表已還原為「補」欄）`);
+      } catch (err) {
+        console.error(err);
+        showToast(`❌ ${err.message || '刪除工項失敗'}`);
+      } finally {
+        btn.disabled = false;
+        btnCancel.disabled = false;
+        btn.textContent = '確認刪除';
+      }
     }
     function exportJsonBackup() {
       const blob = new Blob([JSON.stringify(sites, null, 2)], { type: 'application/json' });

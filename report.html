@@ -299,6 +299,7 @@
     function isValidWorkerSiteName(name) {
       const n = String(name || '').trim();
       if (!n) return false;
+      if (n.startsWith('[已完工]')) return false;
       if (n.includes('缺失')) return false;
       if (EXCLUDED_SHEET_EXACT.includes(n)) return false;
       return true;
