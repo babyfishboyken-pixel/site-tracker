@@ -1268,15 +1268,18 @@
             note: payloadNote
           },
           {
-            timeoutMs: 8000,
+            timeoutMs: 10000,
             maxRetries: WRITE_MAX_RETRIES,
             retryDelayMs: WRITE_RETRY_DELAY_MS
           }
         );
 
-        const isSuccess = res.networkOk && !(res.data && res.data.status === 'error');
+        const isSuccess = Boolean(res.networkOk && !res.notFound && res.data && res.data.status === 'ok');
         if (!isSuccess) {
-          throw new Error(res.data?.message || res.error?.message || '連線逾時或網路異常');
+          const reason = res.notFound
+            ? '試算表找不到對應棟別／樓層／工項格位'
+            : (res.data?.message || res.error?.message || '連線逾時或網路異常');
+          throw new Error(reason);
         }
 
         // 寫入成功：更新雲端基準狀態
@@ -4904,7 +4907,11 @@
           try {
             parsed = JSON.parse(rawText);
           } catch (e) {
-            parsed = { status: 'ok', rawText };
+            parsed = {
+              status: 'error',
+              message: '後端未回傳有效 JSON（請檢查 Apps Script 部署版本與權限）',
+              rawText
+            };
           }
 
           const statusLower = String(parsed?.status || parsed?.result || '').toLowerCase();
