@@ -52,10 +52,24 @@
       border-color: #3f3f46 !important;
       color: #a1a1aa !important;
     }
-    .touch-cell {
+    .touch-cell,
+    #facadeGrid,
+    #facadeGrid *,
+    #brushToolbar,
+    #brushToolbar *,
+    [id$="Modal"],
+    [id$="Modal"] * {
       -webkit-user-select: none;
       user-select: none;
       -webkit-touch-callout: none;
+    }
+    input,
+    textarea,
+    select,
+    [contenteditable="true"] {
+      -webkit-user-select: text !important;
+      user-select: text !important;
+      -webkit-touch-callout: default !important;
     }
   </style>
 </head>
@@ -128,7 +142,7 @@
   <!-- 控制面板（視角、圖例與單一工項篩選） -->
   <section class="bg-slate-900/70 border-b border-slate-800/80 px-3 py-2.5">
     <div class="max-w-6xl mx-auto flex flex-col gap-2">
-      <!-- 視角切換與熱力圖對照矩陣開關（預設：全工項總覽熱力圖 + 工項對照矩陣） -->
+      <!-- 視角切換、熱力圖對照矩陣開關與工項管理 -->
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700">
           <button onclick="setViewMode('overview')" id="modeOverviewBtn"
@@ -141,31 +155,53 @@
           </button>
         </div>
 
-        <button type="button" id="btnToggleMatrixMode" onclick="toggleOverviewMatrixMode()"
-          class="px-2.5 py-1 rounded-lg text-xs font-extrabold border border-sky-300 bg-sky-500 text-slate-950 shadow transition flex items-center gap-1">
-          <span>📐</span><span id="matrixModeToggleLabel">切換條狀熱力圖</span>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="btnToggleMatrixMode" onclick="toggleOverviewMatrixMode()"
+            class="px-2.5 py-1 rounded-lg text-xs font-extrabold border border-sky-300 bg-sky-500 text-slate-950 shadow transition flex items-center gap-1">
+            <span>📐</span><span id="matrixModeToggleLabel">切換條狀熱力圖</span>
+          </button>
+          <button type="button" id="btnManageTasks" onclick="openManageTasksModal()"
+            class="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center gap-1">
+            <span>🛠️</span><span>工項管理</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 狀態畫筆按鈕列（唯讀模式自動隱藏；預設選中 🔒 檢視鎖定；非鎖定時點一下蓋章、同格點第二下恢復原狀） -->
+      <div id="brushToolbar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        <button type="button" data-brush="lock" onclick="selectStatusBrush('lock')"
+          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-extrabold whitespace-nowrap border transition flex items-center gap-1">
+          <span>🔒</span><span>檢視鎖定</span>
+        </button>
+        <button type="button" data-brush="done" onclick="selectStatusBrush('done')"
+          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
+          <span>🟢</span><span>已完工</span>
+        </button>
+        <button type="button" data-brush="partial" onclick="selectStatusBrush('partial')"
+          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
+          <span>🟡</span><span>跳戶</span>
+        </button>
+        <button type="button" data-brush="issue" onclick="selectStatusBrush('issue')"
+          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
+          <span>🔴</span><span>缺料/待修</span>
+        </button>
+        <button type="button" data-brush="none" onclick="selectStatusBrush('none')"
+          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
+          <span>⬜</span><span>未施作</span>
+        </button>
+        <button type="button" data-brush="exempt" onclick="selectStatusBrush('exempt')"
+          class="brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition flex items-center gap-1">
+          <i class="w-3 h-3 rounded-sm inline-block cell-exempt border"></i><span>不必施作</span>
         </button>
       </div>
 
-      <!-- 狀態圖例（緊接視角切換下方，含不必施作） -->
+      <!-- 狀態圖例（唯讀模式或對照參考用） -->
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400 pt-0.5">
         <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#00FF00]"></i>已完工</span>
         <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#FFD700]"></i>跳戶/部分</span>
         <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-[#FF5252]"></i>缺料/待修</span>
         <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block bg-slate-800 border border-slate-600"></i>未施作</span>
         <span class="flex items-center gap-1"><i class="w-3 h-3 rounded-sm inline-block cell-exempt border"></i>不必施作</span>
-      </div>
-
-      <!-- 單一工項操作列（僅單一工項模式顯示，切換全工項熱力圖時自動隱藏） -->
-      <div id="tapActionBar" class="flex flex-wrap items-center gap-1.5 pt-0.5">
-        <button onclick="toggleQuickTap()" id="btnQuickTap"
-          class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-400/50 bg-amber-500/15 text-amber-300 flex items-center gap-1">
-          <span>⚡</span><span id="quickTapLabel">點擊模式：開啟詳情抽屜</span>
-        </button>
-        <button onclick="openManageTasksModal()"
-          class="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center gap-1">
-          <span>🛠️</span><span>工項管理</span>
-        </button>
       </div>
 
       <!-- 工項橫向快選列（僅單一工項模式顯示） -->
@@ -744,38 +780,6 @@
     </div>
   </div>
 
-  <!-- 長按懸浮狀態選單（5 種狀態一鍵直選） -->
-  <div id="cellStatusPopover" class="fixed inset-0 z-[60] hidden bg-black/40" onclick="closeStatusPopover()">
-    <div id="cellStatusPopoverCard" onclick="event.stopPropagation()"
-      class="fixed w-56 rounded-2xl bg-slate-900/95 backdrop-blur border border-slate-600 shadow-2xl p-2 space-y-1">
-      <div class="px-2.5 py-1.5 border-b border-slate-800">
-        <div id="popoverCellTitle" class="text-xs font-extrabold text-white truncate">A棟 15F</div>
-        <div id="popoverCellTask" class="text-[11px] text-sky-300 font-semibold truncate">銅門施打</div>
-      </div>
-      <button type="button" onclick="applyPopoverStatus('done')"
-        class="w-full px-2.5 py-2 rounded-xl hover:bg-emerald-500/20 text-left text-xs font-bold text-[#00FF00] flex items-center justify-between transition">
-        <span>🟢 已完工</span><span class="text-[10px] text-slate-400">寫入今日日期</span>
-      </button>
-      <button type="button" onclick="applyPopoverStatus('partial')"
-        class="w-full px-2.5 py-2 rounded-xl hover:bg-amber-500/20 text-left text-xs font-bold text-[#FFD700] flex items-center justify-between transition">
-        <span>🟡 跳戶／部分</span><span class="text-[10px] text-slate-400">寫入今日日期</span>
-      </button>
-      <button type="button" onclick="applyPopoverStatus('issue')"
-        class="w-full px-2.5 py-2 rounded-xl hover:bg-red-500/20 text-left text-xs font-bold text-[#FF5252] flex items-center justify-between transition">
-        <span>🔴 缺料／待修</span><span class="text-[10px] text-slate-400">寫入今日日期</span>
-      </button>
-      <button type="button" onclick="applyPopoverStatus('exempt')"
-        class="w-full px-2.5 py-2 rounded-xl hover:bg-zinc-800 text-left text-xs font-bold text-zinc-200 flex items-center justify-between transition">
-        <span class="flex items-center gap-1.5"><i class="w-3.5 h-3.5 rounded-sm inline-block cell-exempt border"></i>不必施作</span>
-        <span class="text-[10px] text-zinc-400">排除完成率</span>
-      </button>
-      <button type="button" onclick="applyPopoverStatus('none')"
-        class="w-full px-2.5 py-2 rounded-xl hover:bg-slate-800 text-left text-xs font-bold text-slate-300 flex items-center justify-between border-t border-slate-800/80 mt-0.5 pt-2 transition">
-        <span>⬜ 清除為未施作</span><span class="text-[10px] text-slate-500">清空紀錄</span>
-      </button>
-    </div>
-  </div>
-
   <!-- 批次設定單一樓層「不必施作」工項 Modal（長按矩陣左側樓層名稱開啟） -->
   <div id="batchExemptModal" class="fixed inset-0 z-[55] hidden bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-slate-900 border border-zinc-600 w-full max-w-md rounded-t-2xl sm:rounded-2xl max-h-[88vh] flex flex-col shadow-2xl">
@@ -975,9 +979,10 @@
     let overviewSubMode = 'matrix'; // 預設優先顯示：'matrix'（二維工項對照矩陣） | 'bars'（條狀熱力圖）
     let expandedOverviewFloors = new Set(); // key: `${siteName}||${bldg}||${floor}`
     let selectedTask = '銅門施打';
-    let quickTapMode = false; // false: 開啟抽屜 | true: 單點直接循環切換狀態
+    let activeBrush = 'lock'; // 狀態畫筆：'lock'（預設檢視鎖定）| 'done' | 'partial' | 'issue' | 'none' | 'exempt'
+    const cellPrevStateMap = new Map(); // key: `${siteName}|${bldg}|${floor}|${task}` -> { status, date, note, fullDate, appliedBrush }
     let gasUrl = localStorage.getItem('facade_gas_url') || '';
-    let activeFloorContext = null; // { bldg, floor }
+    let activeFloorContext = null; // { bldg, floor, focusTask }
     let lastShareMatrixCanvas = null;
     let lastShareMatrixFileName = '立面進度矩陣圖卡.png';
     let lastShareMatrixTitle = '工地立面進度矩陣圖卡';
@@ -989,7 +994,7 @@
 
     function applyReadonlyModeUI() {
       if (!isReadonlyMode) return;
-      const hideIds = ['btnCloudConfig', 'btnMenuModal', 'topActionToolbar', 'tapActionBar'];
+      const hideIds = ['btnCloudConfig', 'btnMenuModal', 'topActionToolbar', 'brushToolbar', 'btnManageTasks'];
       hideIds.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.classList.add('hidden');
@@ -1162,20 +1167,61 @@
       return total === 0 ? 0 : Math.round((done / total) * 100);
     }
 
+    function renderBrushToolbar() {
+      const bar = document.getElementById('brushToolbar');
+      if (!bar) return;
+      if (isReadonlyMode) {
+        bar.classList.add('hidden');
+        return;
+      }
+      bar.classList.remove('hidden');
+
+      const activeStyleMap = {
+        lock: 'bg-sky-500/25 border-sky-400 text-sky-200 ring-2 ring-sky-400/70 shadow-md',
+        done: 'bg-[#00FF00] border-emerald-200 text-slate-950 font-extrabold ring-2 ring-[#00FF00]/70 shadow-md',
+        partial: 'bg-[#FFD700] border-amber-200 text-slate-950 font-extrabold ring-2 ring-[#FFD700]/70 shadow-md',
+        issue: 'bg-[#FF5252] border-red-200 text-white font-extrabold ring-2 ring-[#FF5252]/70 shadow-md',
+        none: 'bg-slate-200 border-white text-slate-950 font-extrabold ring-2 ring-slate-300/70 shadow-md',
+        exempt: 'bg-zinc-950 border-zinc-300 text-zinc-100 font-extrabold ring-2 ring-zinc-400/80 shadow-md'
+      };
+      const inactiveCls = 'bg-slate-800/90 border-slate-700 text-slate-300 hover:bg-slate-700/90';
+
+      bar.querySelectorAll('.brush-btn').forEach(btn => {
+        const b = btn.dataset.brush;
+        const isActive = b === activeBrush;
+        btn.className = `brush-btn px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap border transition active:scale-95 flex items-center gap-1 ${isActive ? (activeStyleMap[b] || activeStyleMap.lock) : inactiveCls}`;
+      });
+    }
+
+    function selectStatusBrush(brush) {
+      if (isReadonlyMode) return;
+      activeBrush = brush;
+      renderBrushToolbar();
+      const hintMap = {
+        lock: '🔒 已切換為檢視鎖定（點格子開啟詳情、不誤改進度）',
+        done: '🟢 畫筆：已完工（輕點蓋章，同格再點還原）',
+        partial: '🟡 畫筆：跳戶／部分（輕點蓋章，同格再點還原）',
+        issue: '🔴 畫筆：缺料／待修（輕點蓋章，同格再點還原）',
+        none: '⬜ 畫筆：未施作（輕點清除，同格再點還原）',
+        exempt: '⬛╱ 畫筆：不必施作（輕點標記，同格再點還原）'
+      };
+      showToast(hintMap[brush] || '');
+    }
+
     function renderTaskSelector() {
       const site = sites[activeSiteIdx];
       const bar = document.getElementById('taskSelectorBar');
-      const tapBar = document.getElementById('tapActionBar');
       const matrixBtn = document.getElementById('btnToggleMatrixMode');
       const matrixLbl = document.getElementById('matrixModeToggleLabel');
+      const manageBtn = document.getElementById('btnManageTasks');
+
+      renderBrushToolbar();
+      if (manageBtn) {
+        manageBtn.classList.toggle('hidden', isReadonlyMode);
+      }
 
       if (viewMode === 'overview') {
         bar.classList.add('hidden');
-        if (isReadonlyMode || overviewSubMode !== 'matrix') {
-          tapBar.classList.add('hidden');
-        } else {
-          tapBar.classList.remove('hidden');
-        }
         if (matrixBtn) {
           matrixBtn.classList.remove('hidden');
           if (overviewSubMode === 'matrix') {
@@ -1191,11 +1237,6 @@
 
       if (matrixBtn) matrixBtn.classList.add('hidden');
       bar.classList.remove('hidden');
-      if (isReadonlyMode) {
-        tapBar.classList.add('hidden');
-      } else {
-        tapBar.classList.remove('hidden');
-      }
 
       bar.innerHTML = site.tasks.map(t => {
         const active = t === selectedTask;
@@ -1305,7 +1346,7 @@
                   <span class="px-2.5 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-sm font-extrabold text-white shrink-0">${escapeHtml(bldg)}</span>
                   <span class="text-xs text-sky-300 font-bold truncate">📐 工項對照矩陣（${bldgPct}%）</span>
                 </div>
-                <span class="text-[11px] text-slate-400 shrink-0">${isReadonlyMode ? '← 左右滑動對照 →' : '長按格子／樓層可快選'}</span>
+                <span class="text-[11px] text-slate-400 shrink-0">${isReadonlyMode ? '← 左右滑動對照 →' : '長按格子看詳情・長按樓層設免施作'}</span>
               </div>
               <div class="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70">
                 <table class="border-collapse text-xs w-max min-w-full">
@@ -1398,9 +1439,14 @@
                   detailSuffix = ' ╱ 免施作';
                 }
                 return `
-                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] leading-tight ${pillCls}">
+                  <button type="button"
+                    data-gesture-kind="cell"
+                    data-bldg="${escapeHtml(bldg)}"
+                    data-floor="${escapeHtml(floor)}"
+                    data-task="${escapeHtml(t)}"
+                    class="touch-cell inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] leading-tight transition active:scale-95 ${pillCls}">
                     <span>${escapeHtml(t)}</span>${detailSuffix ? `<span class="opacity-85 font-mono text-[10px]">${escapeHtml(detailSuffix)}</span>` : ''}
-                  </span>
+                  </button>
                 `;
               }).join('');
 
@@ -1487,28 +1533,32 @@
       renderAll();
     }
 
-    function toggleQuickTap() {
-      if (isReadonlyMode) return;
-      quickTapMode = !quickTapMode;
-      const btn = document.getElementById('btnQuickTap');
-      const lbl = document.getElementById('quickTapLabel');
-      if (quickTapMode) {
-        btn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold border border-[#00FF00] bg-[#00FF00]/20 text-[#00FF00] flex items-center gap-1';
-        lbl.textContent = '點擊模式：單點直接蓋章完工';
-      } else {
-        btn.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-400/50 bg-amber-500/15 text-amber-300 flex items-center gap-1';
-        lbl.textContent = '點擊模式：開啟詳情抽屜';
-      }
-    }
-
     // ==========================================
-    // 共用防滑動誤觸手勢偵測（單點蓋章 ＋ 400ms 長按狀態選單 ＋ 長按樓層批次免施作）
+    // 共用防滑動誤觸手勢偵測（狀態畫筆單點蓋章/同格再點還原 ＋ 400ms 長按開詳情抽屜 ＋ 長按樓層批次免施作）
     // ==========================================
     let gestureState = null;
     let gestureLongPressTimer = null;
-    let popoverTargetContext = null; // { bldg, floor, task }
-    let batchExemptContext = null;   // { siteName, bldg, floor, selectedSet }
+    let longPressGuardUntil = 0; // 長按觸發後 450ms 內攔截穿透 click
+    let batchExemptContext = null; // { siteName, bldg, floor, selectedSet }
     let batchExemptSaving = false;
+
+    function clearBrowserTextSelection() {
+      try {
+        window.getSelection?.()?.removeAllRanges();
+      } catch (_) {}
+    }
+
+    function parseCellDateAndNote(rec) {
+      if (!rec || !rec.status || rec.status === 'none' || rec.status === 'exempt') {
+        return { date: '', note: '' };
+      }
+      const raw = String(rec.date || '').trim();
+      const m = raw.match(/^([^(（]*?)\s*[（(](.+)[）)]$/);
+      if (m) {
+        return { date: m[1].trim(), note: m[2].trim() };
+      }
+      return { date: raw, note: '' };
+    }
 
     function cancelActiveGesture() {
       if (gestureLongPressTimer) {
@@ -1524,6 +1574,14 @@
       const grid = document.getElementById('facadeGrid');
       if (!grid || grid.dataset.gestureBound === '1') return;
       grid.dataset.gestureBound = '1';
+
+      // 長按放開防穿透保護：長按觸發後 450ms 內忽略手指抬起產生的 click 事件
+      document.addEventListener('click', e => {
+        if (Date.now() < longPressGuardUntil) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, true);
 
       grid.addEventListener('contextmenu', e => {
         if (e.target.closest('[data-gesture-kind]')) {
@@ -1546,8 +1604,6 @@
           kind, bldg, floor, task,
           startX: e.clientX,
           startY: e.clientY,
-          lastX: e.clientX,
-          lastY: e.clientY,
           moved: false,
           longPressed: false,
           pointerId: e.pointerId
@@ -1558,22 +1614,25 @@
           gestureLongPressTimer = setTimeout(() => {
             if (!gestureState || gestureState.moved) return;
             gestureState.longPressed = true;
+            longPressGuardUntil = Date.now() + 450;
+            clearBrowserTextSelection();
             if (navigator.vibrate) {
               try { navigator.vibrate(25); } catch (_) {}
             }
             if (gestureState.kind === 'cell') {
-              openStatusPopover(gestureState.bldg, gestureState.floor, gestureState.task, gestureState.lastX, gestureState.lastY);
+              // 長按任一資料格或樓層列：開啟詳情／備註與照片抽屜
+              openFloorModal(gestureState.bldg, gestureState.floor, gestureState.task);
             } else if (gestureState.kind === 'floor-exempt') {
+              // 長按矩陣左側樓層名稱：開啟批次設定該層不必施作工項彈窗
               openBatchExemptModal(gestureState.bldg, gestureState.floor);
             }
+            setTimeout(clearBrowserTextSelection, 30);
           }, 400);
         }
       });
 
       grid.addEventListener('pointermove', e => {
         if (!gestureState || e.pointerId !== gestureState.pointerId) return;
-        gestureState.lastX = e.clientX;
-        gestureState.lastY = e.clientY;
         const dist = Math.hypot(e.clientX - gestureState.startX, e.clientY - gestureState.startY);
         if (dist > 8) {
           cancelActiveGesture();
@@ -1612,45 +1671,91 @@
     async function handleCellTap(bldg, floor, taskName) {
       const site = sites[activeSiteIdx];
       if (!site || !taskName) return;
+      const siteName = site.name;
       const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
-      const rec = site.data?.[bldg]?.[taskName]?.[floor] || { status: 'none', date: '' };
+      const rec = site.data?.[bldg]?.[taskName]?.[floor] || null;
+      const curStatus = rec?.status || 'none';
 
+      // 唯讀模式：僅顯示純文字提示，絕不改動資料
       if (isReadonlyMode) {
         const stMap = { done: '已完工', partial: '跳戶/部分', issue: '缺料/待修', exempt: '不必施作', none: '未施作' };
-        const datePart = rec.status !== 'exempt' && rec.date ? `（${rec.date}）` : '';
-        showToast(`🔒 唯讀模式｜${bldg} ${floorLabel} ${taskName}：${stMap[rec.status] || '未施作'}${datePart}`);
+        const datePart = curStatus !== 'exempt' && rec?.date ? `（${rec.date}）` : '';
+        showToast(`🔒 唯讀模式｜${bldg} ${floorLabel} ${taskName}：${stMap[curStatus] || '未施作'}${datePart}`);
         return;
       }
 
-      if (!quickTapMode) {
-        openFloorModal(bldg, floor);
+      // 🔒 檢視鎖定模式：開啟該格詳情／備註抽屜，不改動進度
+      if (activeBrush === 'lock') {
+        openFloorModal(bldg, floor, taskName);
         return;
       }
 
-      // 單點直接蓋章防呆：已標記為「不必施作」者不直接覆蓋
-      const cur = rec.status || 'none';
-      if (cur === 'exempt') {
-        showToast('⛔ 此格為不必施作，請長按修改');
-        return;
-      }
-
-      const siteName = site.name;
+      const cellKey = `${siteName}|${bldg}|${floor}|${taskName}`;
+      site.data = site.data || {};
       site.data[bldg] = site.data[bldg] || {};
       site.data[bldg][taskName] = site.data[bldg][taskName] || {};
 
-      // 狀態循環：none -> done -> partial -> issue -> none
-      const order = ['none', 'done', 'partial', 'issue'];
-      const nextStatus = order[(order.indexOf(cur) + 1) % order.length];
+      const existingSnap = cellPrevStateMap.get(cellKey);
+
+      // 情況 A：同一個格子、用同一顆畫筆連續點第二下 → 完整還原為點擊前原始狀態（含原狀態、原日期與原備註）
+      if (existingSnap && existingSnap.appliedBrush === activeBrush) {
+        cellPrevStateMap.delete(cellKey);
+        if (existingSnap.status === 'none') {
+          delete site.data[bldg][taskName][floor];
+        } else if (existingSnap.status === 'exempt') {
+          site.data[bldg][taskName][floor] = { status: 'exempt', date: '╱' };
+        } else {
+          const restoredLabel = existingSnap.fullDate || (existingSnap.note ? `${existingSnap.date}(${existingSnap.note})` : existingSnap.date);
+          site.data[bldg][taskName][floor] = { status: existingSnap.status, date: restoredLabel };
+        }
+
+        saveLocal();
+        renderAll();
+        showToast(`↩️ 已恢復原狀態（${bldg} ${floorLabel} ${taskName}）`);
+
+        const restoreDate = (existingSnap.status === 'none' || existingSnap.status === 'exempt') ? '' : existingSnap.date;
+        const restoreNote = (existingSnap.status === 'none' || existingSnap.status === 'exempt') ? '' : existingSnap.note;
+        const ok = await pushCellToCloud(siteName, bldg, taskName, floor, existingSnap.status, restoreDate, restoreNote);
+        if (ok) {
+          promoteSiteToFront(siteName);
+        }
+        return;
+      }
+
+      // 情況 B：第一次點擊該格，或中途切換了另一顆畫筆後再點該格 → 儲存當下狀態快照並套用目前畫筆
+      const parsedCur = parseCellDateAndNote(rec);
+      cellPrevStateMap.set(cellKey, {
+        status: curStatus,
+        date: parsedCur.date,
+        note: parsedCur.note,
+        fullDate: rec?.date || '',
+        appliedBrush: activeBrush
+      });
+
+      const nextStatus = activeBrush;
       const today = getTodayMD();
+      let cloudDate = '';
+      let cloudNote = '';
 
       if (nextStatus === 'none') {
         delete site.data[bldg][taskName][floor];
+      } else if (nextStatus === 'exempt') {
+        site.data[bldg][taskName][floor] = { status: 'exempt', date: '╱' };
       } else {
-        site.data[bldg][taskName][floor] = { status: nextStatus, date: today };
+        // 已完工 / 跳戶 / 缺料待修：填入今日日期並保留既有備註
+        cloudDate = today;
+        cloudNote = parsedCur.note;
+        const fullLabel = cloudNote ? `${today}(${cloudNote})` : today;
+        site.data[bldg][taskName][floor] = { status: nextStatus, date: fullLabel };
       }
+
       saveLocal();
       renderAll();
-      const ok = await pushCellToCloud(siteName, bldg, taskName, floor, nextStatus, nextStatus === 'none' ? '' : today, '');
+
+      const labelMap = { done: '🟢 已完工', partial: '🟡 跳戶', issue: '🔴 缺料/待修', none: '⬜ 未施作', exempt: '⬛╱ 不必施作' };
+      showToast(`${bldg} ${floorLabel} ${taskName} → ${labelMap[nextStatus] || nextStatus}（再點還原）`);
+
+      const ok = await pushCellToCloud(siteName, bldg, taskName, floor, nextStatus, cloudDate, cloudNote);
       if (ok) {
         promoteSiteToFront(siteName);
       }
@@ -1658,69 +1763,6 @@
 
     async function handleFloorClick(bldg, floor) {
       return handleCellTap(bldg, floor, selectedTask);
-    }
-
-    function openStatusPopover(bldg, floor, taskName, clientX, clientY) {
-      if (isReadonlyMode) return;
-      popoverTargetContext = { bldg, floor, task: taskName };
-      const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
-      document.getElementById('popoverCellTitle').textContent = `${bldg} ${floorLabel}`;
-      document.getElementById('popoverCellTask').textContent = taskName;
-
-      const wrap = document.getElementById('cellStatusPopover');
-      const card = document.getElementById('cellStatusPopoverCard');
-      wrap.classList.remove('hidden');
-
-      const menuW = 224;
-      const menuH = 264;
-      const left = Math.max(12, Math.min(window.innerWidth - menuW - 12, (clientX || window.innerWidth / 2) - menuW / 2));
-      const preferTop = (clientY || window.innerHeight / 2) - 24;
-      const top = Math.max(12, Math.min(window.innerHeight - menuH - 12, preferTop));
-      card.style.left = `${left}px`;
-      card.style.top = `${top}px`;
-    }
-
-    function closeStatusPopover() {
-      document.getElementById('cellStatusPopover').classList.add('hidden');
-      popoverTargetContext = null;
-    }
-
-    async function applyPopoverStatus(newStatus) {
-      if (isReadonlyMode || !popoverTargetContext) return;
-      const { bldg, floor, task } = popoverTargetContext;
-      const site = sites[activeSiteIdx];
-      if (!site) return;
-      const siteName = site.name;
-      const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
-
-      site.data = site.data || {};
-      site.data[bldg] = site.data[bldg] || {};
-      site.data[bldg][task] = site.data[bldg][task] || {};
-
-      const today = getTodayMD();
-      let cloudDate = '';
-      if (newStatus === 'none') {
-        delete site.data[bldg][task][floor];
-        cloudDate = '';
-      } else if (newStatus === 'exempt') {
-        site.data[bldg][task][floor] = { status: 'exempt', date: '╱' };
-        cloudDate = '';
-      } else {
-        site.data[bldg][task][floor] = { status: newStatus, date: today };
-        cloudDate = today;
-      }
-
-      closeStatusPopover();
-      saveLocal();
-      renderAll();
-
-      const labelMap = { done: '🟢 已完工', partial: '🟡 跳戶／部分', issue: '🔴 缺料／待修', exempt: '⬛╱ 不必施作', none: '⬜ 已清除為未施作' };
-      showToast(`${bldg} ${floorLabel} ${task} → ${labelMap[newStatus] || newStatus}`);
-
-      const ok = await pushCellToCloud(siteName, bldg, task, floor, newStatus, cloudDate, '');
-      if (ok) {
-        promoteSiteToFront(siteName);
-      }
     }
 
     // 批次設定單一樓層「不必施作」工項
@@ -1852,6 +1894,7 @@
           } else {
             delete site.data[bldg][ch.task][floor];
           }
+          cellPrevStateMap.delete(`${siteName}|${bldg}|${floor}|${ch.task}`);
           if (gasUrl) {
             await pushCellToCloud(siteName, bldg, ch.task, floor, ch.nextStatus, '', '');
           }
@@ -1874,15 +1917,29 @@
       }
     }
 
-    function openFloorModal(bldg, floor) {
+    function openFloorModal(bldg, floor, focusTask = '') {
       if (isReadonlyMode) return;
-      activeFloorContext = { bldg, floor };
+      clearBrowserTextSelection();
+      activeFloorContext = { bldg, floor, focusTask };
       const site = sites[activeSiteIdx];
-      document.getElementById('modalFloorTitle').textContent = `${site.name} — ${bldg} ${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
-      document.getElementById('modalDateInput').value = getTodayMD();
-      document.getElementById('modalNoteInput').value = '';
+      const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
+      document.getElementById('modalFloorTitle').textContent = focusTask
+        ? `${site.name} — ${bldg} ${floorLabel}（${focusTask}）`
+        : `${site.name} — ${bldg} ${floorLabel}`;
+
+      const focusRec = focusTask ? site?.data?.[bldg]?.[focusTask]?.[floor] : null;
+      const parsedFocus = parseCellDateAndNote(focusRec);
+      document.getElementById('modalDateInput').value = parsedFocus.date || getTodayMD();
+      document.getElementById('modalNoteInput').value = parsedFocus.note || '';
       renderFloorModalTasks();
       document.getElementById('floorModal').classList.remove('hidden');
+
+      if (focusTask) {
+        setTimeout(() => {
+          const focusEl = document.querySelector('#modalTaskList [data-focus-task="1"]');
+          if (focusEl) focusEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 60);
+      }
     }
 
     function closeFloorModal() {
@@ -1892,12 +1949,13 @@
 
     function renderFloorModalTasks() {
       if (!activeFloorContext) return;
-      const { bldg, floor } = activeFloorContext;
+      const { bldg, floor, focusTask } = activeFloorContext;
       const site = sites[activeSiteIdx];
       const container = document.getElementById('modalTaskList');
 
       container.innerHTML = site.tasks.map(task => {
         const rec = site.data?.[bldg]?.[task]?.[floor] || { status: 'none', date: '' };
+        const isFocused = Boolean(focusTask && task === focusTask);
         let style = 'bg-slate-800 border-slate-700 text-slate-300';
         let sub = '點擊標記完工';
         if (rec.status === 'done') {
@@ -1911,12 +1969,13 @@
           sub = rec.date || '缺料/待修';
         } else if (rec.status === 'exempt') {
           style = 'cell-exempt border font-bold';
-          sub = '╱ 不必施作（長按看板修改）';
+          sub = '╱ 不必施作（使用上方畫筆修改）';
         }
 
         return `
           <button onclick="cycleModalTask('${escapeHtml(task)}')"
-            class="p-2.5 rounded-xl border text-left transition flex flex-col justify-between ${style}">
+            ${isFocused ? 'data-focus-task="1"' : ''}
+            class="p-2.5 rounded-xl border text-left transition flex flex-col justify-between ${style} ${isFocused ? 'ring-2 ring-sky-400 ring-offset-1 ring-offset-slate-900' : ''}">
             <span class="text-xs leading-tight">${escapeHtml(task)}</span>
             <span class="text-[11px] opacity-85 mt-1">${escapeHtml(sub)}</span>
           </button>
@@ -1934,7 +1993,7 @@
 
       const cur = site.data[bldg][task][floor]?.status || 'none';
       if (cur === 'exempt') {
-        showToast('⛔ 此格為不必施作，請於看板長按修改');
+        showToast('⛔ 此格為不必施作，請使用上方「⬜ 未施作」等畫筆按鈕修改');
         return;
       }
       const order = ['none', 'done', 'partial', 'issue'];
@@ -1948,6 +2007,7 @@
       } else {
         site.data[bldg][task][floor] = { status: nextStatus, date: fullLabel };
       }
+      cellPrevStateMap.delete(`${siteName}|${bldg}|${floor}|${task}`);
 
       saveLocal();
       renderFloorModalTasks();
