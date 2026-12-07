@@ -341,6 +341,10 @@
       </div>
 
       <div class="p-4 overflow-y-auto space-y-2.5 flex-1">
+        <div id="approvedNotFoundBox" class="hidden rounded-xl border border-amber-400/60 bg-amber-500/15 p-3 text-xs text-amber-100 space-y-1">
+          <div class="font-extrabold text-amber-300">⚠️ 以下項目於試算表回傳 not_found，請手動確認樓層／工項名稱：</div>
+          <ul id="approvedNotFoundList" class="list-disc pl-4 space-y-0.5 text-[11px] text-amber-100/95"></ul>
+        </div>
         <div class="text-[11px] text-slate-400 flex items-center justify-between">
           <span>📋 正式核准工程進度彙整圖卡</span>
           <span>可自由選擇應用程式分享或儲存至本機</span>
@@ -362,6 +366,24 @@
         </div>
         <button onclick="closeApprovedCardModal()" class="w-full px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">
           完成關閉
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 明確提示視窗 Modal（網路中斷保留待審核 / not_found 清單提醒） -->
+  <div id="alertNoticeModal" class="fixed inset-0 z-[60] hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-amber-400/60 w-full max-w-md rounded-2xl p-5 shadow-2xl space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <h3 id="alertNoticeTitle" class="text-base font-extrabold text-amber-300">⚠️ 注意事項</h3>
+        <button onclick="closeAlertNoticeModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p id="alertNoticeMessage" class="text-xs sm:text-sm text-slate-200 leading-relaxed whitespace-pre-line"></p>
+      <ul id="alertNoticeList" class="hidden max-h-48 overflow-y-auto rounded-xl bg-slate-950 border border-slate-800 p-3 text-xs text-amber-200 list-disc pl-6 space-y-1"></ul>
+      <div class="flex justify-end pt-1">
+        <button onclick="closeAlertNoticeModal()"
+          class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold shadow">
+          我知道了
         </button>
       </div>
     </div>
@@ -1861,13 +1883,96 @@
     }
 
     // ==========================================
-    // 工班待審核回報中心（圖卡化分組審核 + 編輯重繪 + 正式核准原生分享）
+    // 工班待審核回報中心（自動重試 + 100% 網路成功才結案 + 新工項偵測一鍵自動新增）
     // ==========================================
     let pendingGroups = [];
     let pendingIsProcessing = false;
     let lastApprovedCanvas = null;
     let lastApprovedCardFileName = '核准進度紀錄.png';
     let lastApprovedCardTitle = '工程進度正式核准圖卡';
+
+    function showAlertNoticeModal(title, message, items = []) {
+      document.getElementById('alertNoticeTitle').textContent = title || '⚠️ 注意事項';
+      document.getElementById('alertNoticeMessage').textContent = message || '';
+      const listEl = document.getElementById('alertNoticeList');
+      if (Array.isArray(items) && items.length > 0) {
+        listEl.innerHTML = items.map(txt => `<li>${escapeHtml(txt)}</li>`).join('');
+        listEl.classList.remove('hidden');
+      } else {
+        listEl.innerHTML = '';
+        listEl.classList.add('hidden');
+      }
+      document.getElementById('alertNoticeModal').classList.remove('hidden');
+    }
+
+    function closeAlertNoticeModal() {
+      document.getElementById('alertNoticeModal').classList.add('hidden');
+    }
+
+    /**
+     * 具備逾時保護（預設 6 秒）與自動重試（間隔 1 秒，最多重試 2 次，共最多嘗試 3 次）的 GAS POST 封裝。
+     * 回傳：{ networkOk, notFound, data, error }
+     */
+    async function postGasJsonWithRetry(payload, options = {}) {
+      const {
+        timeoutMs = 6000,
+        maxRetries = 2,
+        retryDelayMs = 1000,
+        onRetry = null
+      } = options;
+
+      let lastError = null;
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        if (attempt > 0) {
+          if (typeof onRetry === 'function') onRetry(attempt, maxRetries);
+          await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+        }
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+        try {
+          const res = await fetch(gasUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            redirect: 'follow',
+            signal: controller.signal,
+            body: JSON.stringify(payload)
+          });
+          clearTimeout(timer);
+
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+
+          const rawText = await res.text();
+          let parsed = null;
+          try {
+            parsed = JSON.parse(rawText);
+          } catch (e) {
+            parsed = { status: 'ok', rawText };
+          }
+
+          const statusLower = String(parsed?.status || parsed?.result || '').toLowerCase();
+          const msgStr = String(parsed?.message || '');
+          const isNotFound = statusLower === 'not_found' ||
+            statusLower.includes('not_found') ||
+            msgStr.toLowerCase().includes('not_found') ||
+            msgStr.includes('找不到');
+
+          return { networkOk: true, notFound: isNotFound, data: parsed };
+        } catch (err) {
+          clearTimeout(timer);
+          lastError = err;
+        }
+      }
+
+      return {
+        networkOk: false,
+        notFound: false,
+        error: lastError || new Error('連線逾時或網路斷線')
+      };
+    }
 
     function updatePendingBadge() {
       const badge = document.getElementById('pendingCountBadge');
@@ -1880,8 +1985,71 @@
       }
     }
 
+    /**
+     * 偵測該筆審核卡片中尚未建立於總表的新工項，並維護每個新工項的處理設定（預設勾選自動新增）
+     */
+    function syncGroupNewTaskConfigs(group) {
+      group.newTaskConfigs = group.newTaskConfigs || {};
+      const activeKeys = new Set();
+
+      group.rows.forEach(r => {
+        const sObj = sites.find(s => s.name === r.siteName);
+        if (!r.task) return;
+        const existsInSite = Boolean(sObj && Array.isArray(sObj.tasks) && sObj.tasks.includes(r.task));
+        if (!existsInSite) {
+          const key = `${r.siteName}||${r.task}`;
+          activeKeys.add(key);
+          if (!group.newTaskConfigs[key]) {
+            group.newTaskConfigs[key] = {
+              key,
+              siteName: r.siteName,
+              rawTask: r.task,
+              autoAdd: true,   // 預設勾選：➕ 自動新增此工項（取代「補」欄）並寫入總表
+              mappedTask: ''   // 若選了既有工項則對應寫入；若 autoAdd=false 且 mappedTask='' 則略過
+            };
+          }
+        }
+      });
+
+      Object.keys(group.newTaskConfigs).forEach(k => {
+        if (!activeKeys.has(k)) delete group.newTaskConfigs[k];
+      });
+    }
+
+    /**
+     * 依目前的新工項設定，計算該卡片實際會寫入的明細列（供預覽圖卡與核准寫入共用）
+     */
+    function getEffectiveRowsForGroup(group) {
+      syncGroupNewTaskConfigs(group);
+      const effectiveRows = [];
+      const tasksToCreate = [];
+      const seenCreateKey = new Set();
+
+      group.rows.forEach(r => {
+        const key = `${r.siteName}||${r.task}`;
+        const cfg = group.newTaskConfigs[key];
+        if (!cfg) {
+          effectiveRows.push({ ...r });
+          return;
+        }
+        if (cfg.mappedTask) {
+          effectiveRows.push({ ...r, task: cfg.mappedTask });
+        } else if (cfg.autoAdd) {
+          if (!seenCreateKey.has(key)) {
+            seenCreateKey.add(key);
+            tasksToCreate.push({ siteName: r.siteName, taskName: r.task });
+          }
+          effectiveRows.push({ ...r });
+        }
+        // 若 autoAdd === false 且 mappedTask === ''：略過此工項不寫入
+      });
+
+      return { effectiveRows, tasksToCreate };
+    }
+
     function buildGroupPreviewCardDataUrl(group) {
-      const cardBlocks = ReportCard.rowsToCardBlocks(group.rows, sites);
+      const { effectiveRows } = getEffectiveRowsForGroup(group);
+      const cardBlocks = ReportCard.rowsToCardBlocks(effectiveRows, sites);
       return ReportCard.renderCardDataUrl({
         title: '工班進度回報（待審核）',
         badgeText: '待工務審核',
@@ -1927,6 +2095,7 @@
             rows: [],
             allRowNumbers: [],
             photoUrls: [],
+            newTaskConfigs: {},
             editing: false,
             draftRows: null,
             cardDataUrl: ''
@@ -1944,9 +2113,38 @@
       });
 
       groups.forEach(g => {
+        syncGroupNewTaskConfigs(g);
         g.cardDataUrl = buildGroupPreviewCardDataUrl(g);
       });
       return groups;
+    }
+
+    function togglePendingNewTaskAutoAdd(gIdx, cfgIdx, checked) {
+      if (pendingIsProcessing) return;
+      const g = pendingGroups[gIdx];
+      if (!g || !g.newTaskConfigs) return;
+      const entry = Object.values(g.newTaskConfigs)[cfgIdx];
+      if (!entry) return;
+      entry.autoAdd = checked;
+      if (checked) {
+        entry.mappedTask = '';
+      }
+      g.cardDataUrl = buildGroupPreviewCardDataUrl(g);
+      renderPendingReportsList();
+    }
+
+    function setPendingNewTaskMapping(gIdx, cfgIdx, mappedTask) {
+      if (pendingIsProcessing) return;
+      const g = pendingGroups[gIdx];
+      if (!g || !g.newTaskConfigs) return;
+      const entry = Object.values(g.newTaskConfigs)[cfgIdx];
+      if (!entry) return;
+      entry.mappedTask = mappedTask;
+      if (mappedTask) {
+        entry.autoAdd = false;
+      }
+      g.cardDataUrl = buildGroupPreviewCardDataUrl(g);
+      renderPendingReportsList();
     }
 
     async function fetchPendingReports(silent = false) {
@@ -2048,6 +2246,7 @@
       g.rows = g.draftRows.map(r => ({ ...r }));
       g.editing = false;
       g.draftRows = null;
+      syncGroupNewTaskConfigs(g);
       g.cardDataUrl = buildGroupPreviewCardDataUrl(g);
       renderPendingReportsList();
       showToast('✅ 已儲存修改並即時重繪審核預覽圖卡');
@@ -2060,7 +2259,7 @@
 
       if (summaryEl) {
         summaryEl.textContent = pendingGroups.length > 0
-          ? `共 ${pendingGroups.length} 筆待審核回報（合計 ${totalDetailRows} 項明細），可逐筆編輯修正、核准寫入或退回`
+          ? `共 ${pendingGroups.length} 筆待審核回報（合計 ${totalDetailRows} 項明細），支援斷線自動重試與未全數成功不結案保護`
           : '檢視各次工班回報彙整圖卡，可直接編輯修正、核准寫入總表或退回略過';
       }
 
@@ -2076,10 +2275,58 @@
       }
 
       container.innerHTML = pendingGroups.map((group, gIdx) => {
-        const hasNewTask = group.rows.some(r => {
-          const sObj = sites.find(s => s.name === r.siteName);
-          return sObj && r.task && !sObj.tasks.includes(r.task);
-        });
+        syncGroupNewTaskConfigs(group);
+        const newTaskEntries = Object.values(group.newTaskConfigs || {});
+
+        // 偵測到總表尚未建立的新工項區塊
+        let newTasksHtml = '';
+        if (newTaskEntries.length > 0) {
+          const cards = newTaskEntries.map((cfg, cfgIdx) => {
+            const siteObj = sites.find(s => s.name === cfg.siteName);
+            const existingTasks = siteObj?.tasks || DEFAULT_TASKS;
+            const affectedCount = group.rows.filter(r => r.siteName === cfg.siteName && r.task === cfg.rawTask).length;
+
+            let modeHint = '';
+            if (cfg.mappedTask) {
+              modeHint = `<span class="text-sky-300 font-bold">→ 將改對應寫入既有工項「${escapeHtml(cfg.mappedTask)}」</span>`;
+            } else if (cfg.autoAdd) {
+              modeHint = `<span class="text-emerald-300 font-bold">→ 核准時將自動新增欄位並寫入 ${affectedCount} 格</span>`;
+            } else {
+              modeHint = `<span class="text-slate-400 font-semibold">→ 已取消勾選，核准時將略過此工項（${affectedCount} 格不寫入）</span>`;
+            }
+
+            return `
+              <div class="rounded-xl bg-amber-500/10 border border-amber-400/50 p-3 space-y-2 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-1">
+                  <div class="font-extrabold text-amber-300">
+                    ⚠️ 總表尚未建立此工項：【${escapeHtml(cfg.siteName)}】「${escapeHtml(cfg.rawTask)}」
+                  </div>
+                  <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px]">共 ${affectedCount} 格</span>
+                </div>
+
+                <label class="flex items-center gap-2 cursor-pointer text-xs font-bold text-white select-none">
+                  <input type="checkbox" ${cfg.autoAdd ? 'checked' : ''}
+                    onchange="togglePendingNewTaskAutoAdd(${gIdx}, ${cfgIdx}, this.checked)"
+                    class="w-4 h-4 accent-emerald-500 rounded shrink-0" />
+                  <span>➕ 自動新增此工項（取代「補」欄）並寫入總表</span>
+                </label>
+
+                <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 pt-0.5">
+                  <label class="text-[11px] text-slate-300 shrink-0">或對應至既有工項：</label>
+                  <select onchange="setPendingNewTaskMapping(${gIdx}, ${cfgIdx}, this.value)"
+                    class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
+                    <option value="" ${!cfg.mappedTask ? 'selected' : ''}>-- 不對應（依上方核取方塊：新增或略過）--</option>
+                    ${existingTasks.map(t => `<option value="${escapeHtml(t)}" ${cfg.mappedTask === t ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
+                  </select>
+                </div>
+
+                <div class="text-[11px]">${modeHint}</div>
+              </div>
+            `;
+          }).join('');
+
+          newTasksHtml = `<div class="space-y-2">${cards}</div>`;
+        }
 
         let editSectionHtml = '';
         if (group.editing && Array.isArray(group.draftRows)) {
@@ -2211,15 +2458,12 @@
               </div>
             </div>
 
-            ${hasNewTask ? `
-              <div class="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-[11px] text-amber-200">
-                ⚠️ 此筆回報包含試算表尚未建立的新工項，核准時將自動呼叫 addTask 新增並寫入。
-              </div>
-            ` : ''}
+            <!-- 偵測到新工項時：提供自動新增（預設勾選）／對應既有工項／取消勾選略過 -->
+            ${newTasksHtml}
 
             <!-- 透過 report-card.js 即時渲染的直覺進度彙整圖卡 -->
             <div class="rounded-xl overflow-hidden border border-slate-700 bg-white shadow">
-              <img src="${group.cardDataUrl}" alt="待審核工程進度彙整圖卡" class="w-full block" />
+              <img id="pendingCardImg_${gIdx}" src="${group.cardDataUrl}" alt="待審核工程進度彙整圖卡" class="w-full block" />
             </div>
 
             <!-- 若有現場照片，顯示於圖卡下方 -->
@@ -2230,7 +2474,7 @@
 
             <!-- 三項審核操作按鈕 -->
             <div class="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800">
-              <button type="button" onclick="toggleEditPendingGroup(${gIdx})"
+              <button type="button" onclick="toggleEditPendingGroup(${gIdx})" id="btnEditGroup_${gIdx}"
                 class="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-100 flex items-center justify-center gap-1">
                 <span>✏️</span><span>${group.editing ? '收合編輯' : '編輯'}</span>
               </button>
@@ -2248,19 +2492,11 @@
       }).join('');
     }
 
-    async function resolvePendingInCloud(decision, rowNumbers) {
-      const res = await fetch(gasUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        redirect: 'follow',
-        body: JSON.stringify({
-          action: 'resolveWorkerReport',
-          decision,
-          rowNumbers
-        })
-      });
-      const text = await res.text();
-      return JSON.parse(text);
+    async function resolvePendingInCloud(decision, rowNumbers, onRetry = null) {
+      return await postGasJsonWithRetry(
+        { action: 'resolveWorkerReport', decision, rowNumbers },
+        { timeoutMs: 6000, maxRetries: 2, retryDelayMs: 1000, onRetry }
+      );
     }
 
     async function rejectPendingGroup(gIdx) {
@@ -2274,8 +2510,12 @@
       if (btn) { btn.disabled = true; btn.textContent = '處理中...'; }
 
       try {
-        const json = await resolvePendingInCloud('rejected', group.allRowNumbers);
-        if (json.status !== 'ok') throw new Error(json.message || '標記退回失敗');
+        const res = await resolvePendingInCloud('rejected', group.allRowNumbers, () => {
+          if (btn) btn.textContent = '重試中...';
+        });
+        if (!res.networkOk || res.data?.status !== 'ok') {
+          throw new Error(res.data?.message || '網路不穩，標記退回失敗');
+        }
 
         pendingGroups.splice(gIdx, 1);
         updatePendingBadge();
@@ -2284,6 +2524,7 @@
       } catch (err) {
         console.error(err);
         showToast(`❌ ${err.message || '退回操作失敗'}`);
+        renderPendingReportsList();
       } finally {
         pendingIsProcessing = false;
       }
@@ -2299,86 +2540,167 @@
         group.rows = group.draftRows.map(r => ({ ...r }));
         group.editing = false;
         group.draftRows = null;
+        syncGroupNewTaskConfigs(group);
       }
 
-      const finalRows = group.rows;
-      if (finalRows.length === 0) {
-        showToast('⚠️ 此筆回報無可寫入的明細');
+      const { effectiveRows, tasksToCreate } = getEffectiveRowsForGroup(group);
+      if (effectiveRows.length === 0) {
+        showToast('⚠️ 目前所有項目皆已略過，若整筆不採用請按「退回／略過」');
         return;
       }
 
       pendingIsProcessing = true;
       const btnApprove = document.getElementById(`btnApproveGroup_${gIdx}`);
       const btnReject = document.getElementById(`btnRejectGroup_${gIdx}`);
-      if (btnApprove) { btnApprove.disabled = true; btnApprove.classList.add('opacity-60'); }
-      if (btnReject) { btnReject.disabled = true; }
+      const btnEdit = document.getElementById(`btnEditGroup_${gIdx}`);
+      if (btnApprove) { btnApprove.disabled = true; btnApprove.classList.add('opacity-75', 'cursor-not-allowed'); }
+      if (btnReject) { btnReject.disabled = true; btnReject.classList.add('opacity-50'); }
+      if (btnEdit) { btnEdit.disabled = true; btnEdit.classList.add('opacity-50'); }
 
+      let writtenSuccessCount = 0;
       const approvedSiteNames = [];
+      const notFoundItems = [];
       let lastApprovedTask = '';
 
       try {
-        // 1. 若含試算表尚未建立的新工項，先自動呼叫 addTask 建立欄位
-        const addedTasks = new Set();
-        for (const r of finalRows) {
-          const sIdx = sites.findIndex(s => s.name === r.siteName);
-          if (sIdx >= 0 && r.task && !sites[sIdx].tasks.includes(r.task)) {
-            const key = `${r.siteName}||${r.task}`;
-            if (!addedTasks.has(key)) {
-              addedTasks.add(key);
-              sites[sIdx].tasks.push(r.task);
-              await addTaskToCloud(r.siteName, r.task);
-              await new Promise(res => setTimeout(res, 240));
+        // 1. 若有勾選「自動新增新工項」，先逐一呼叫 addTask（同案場同工項只呼叫一次，含 6 秒逾時 + 最多 2 次重試）
+        for (let t = 0; t < tasksToCreate.length; t++) {
+          const { siteName, taskName } = tasksToCreate[t];
+          if (btnApprove) btnApprove.textContent = `新增工項 (${t + 1}/${tasksToCreate.length})...`;
+          updateSyncUI('syncing', `正在新增工項：${siteName} ${taskName}...`);
+
+          const addRes = await postGasJsonWithRetry(
+            { action: 'addTask', siteName, taskName },
+            {
+              timeoutMs: 6000,
+              maxRetries: 2,
+              retryDelayMs: 1000,
+              onRetry: () => {
+                if (btnApprove) btnApprove.textContent = `訊號不穩，重試新增工項 (${t + 1}/${tasksToCreate.length})...`;
+                updateSyncUI('syncing', `訊號不穩，重試新增工項：${taskName}...`);
+              }
             }
+          );
+
+          if (!addRes.networkOk) {
+            updateSyncUI('error', '網路不穩，新增工項失敗，待審核單已保留');
+            pendingIsProcessing = false;
+            renderPendingReportsList();
+            showAlertNoticeModal(
+              '⚠️ 網路不穩，待審核單已保留',
+              `⚠️ 網路不穩，僅寫入前 0 格（新增工項「${taskName}」逾時或斷線），待審核單已保留，請於訊號穩定處再按一次核准補齊。`
+            );
+            return;
           }
+
+          // 新增成功後立即更新前端快取並同步刷新卡片預覽圖卡
+          const sIdx = sites.findIndex(s => s.name === siteName);
+          if (sIdx >= 0 && !sites[sIdx].tasks.includes(taskName)) {
+            sites[sIdx].tasks.push(taskName);
+          }
+          saveLocal();
+          syncGroupNewTaskConfigs(group);
+          group.cardDataUrl = buildGroupPreviewCardDataUrl(group);
+          const cardImgEl = document.getElementById(`pendingCardImg_${gIdx}`);
+          if (cardImgEl) cardImgEl.src = group.cardDataUrl;
+
+          await new Promise(res => setTimeout(res, 240));
         }
 
-        // 2. 逐筆呼叫既有 updateCell API 寫入《工地施工進度總表》
-        for (let i = 0; i < finalRows.length; i++) {
-          const r = finalRows[i];
-          if (btnApprove) btnApprove.textContent = `寫入 ${i + 1}/${finalRows.length}...`;
+        // 2. 逐格呼叫 updateCell（含 6 秒逾時 + 間隔 1 秒最多重試 2 次）
+        const totalCells = effectiveRows.length;
+        for (let i = 0; i < totalCells; i++) {
+          const r = effectiveRows[i];
+          const progressTag = `(${i + 1}/${totalCells})`;
+          if (btnApprove) btnApprove.textContent = `寫入中 ${progressTag}...`;
+          updateSyncUI('syncing', `寫入中 ${progressTag}：${r.building} ${r.floor}F ${r.task}...`);
 
           const dateVal = r.workDate || group.workDate || getTodayMD();
           const noteVal = r.note || '';
           const fullLabel = noteVal ? `${dateVal}(${noteVal})` : dateVal;
-          const sIdx = sites.findIndex(s => s.name === r.siteName);
 
-          if (sIdx >= 0) {
-            const site = sites[sIdx];
-            site.data = site.data || {};
-            site.data[r.building] = site.data[r.building] || {};
-            site.data[r.building][r.task] = site.data[r.building][r.task] || {};
+          const cellRes = await postGasJsonWithRetry(
+            {
+              action: 'updateCell',
+              siteName: r.siteName,
+              building: r.building,
+              task: r.task,
+              floor: r.floor,
+              status: r.status,
+              date: r.status === 'none' ? '' : dateVal,
+              note: r.status === 'none' ? '' : noteVal
+            },
+            {
+              timeoutMs: 6000,
+              maxRetries: 2,
+              retryDelayMs: 1000,
+              onRetry: () => {
+                if (btnApprove) btnApprove.textContent = `訊號不穩，重試中 ${progressTag}...`;
+                updateSyncUI('syncing', `訊號不穩，重試中 ${progressTag}：${r.building} ${r.floor}F ${r.task}...`);
+              }
+            }
+          );
 
-            if (r.status === 'none') {
-              delete site.data[r.building][r.task][r.floor];
-            } else {
-              site.data[r.building][r.task][r.floor] = { status: r.status, date: fullLabel };
+          // 嚴格「100% 網路成功才結案」防呆：任何一格重試 2 次仍失敗即刻中止且不消單
+          if (!cellRes.networkOk) {
+            saveLocal();
+            renderAll();
+            updateSyncUI('error', `網路不穩，僅寫入前 ${writtenSuccessCount} 格，待審核單已保留`);
+            pendingIsProcessing = false;
+            renderPendingReportsList();
+            showAlertNoticeModal(
+              '⚠️ 網路不穩，已保留待審核單',
+              `⚠️ 網路不穩，僅寫入前 ${writtenSuccessCount} 格，待審核單已保留，請於訊號穩定處再按一次核准補齊。`
+            );
+            return;
+          }
+
+          if (cellRes.notFound) {
+            const floorDisp = /^\d+$/.test(String(r.floor)) ? `${r.floor}F` : r.floor;
+            notFoundItems.push(`${r.siteName} ${r.building} ${floorDisp} — ${r.task}`);
+          } else {
+            const sIdx = sites.findIndex(s => s.name === r.siteName);
+            if (sIdx >= 0) {
+              const site = sites[sIdx];
+              site.data = site.data || {};
+              site.data[r.building] = site.data[r.building] || {};
+              site.data[r.building][r.task] = site.data[r.building][r.task] || {};
+
+              if (r.status === 'none') {
+                delete site.data[r.building][r.task][r.floor];
+              } else {
+                site.data[r.building][r.task][r.floor] = { status: r.status, date: fullLabel };
+              }
+            }
+            writtenSuccessCount++;
+            if (r.siteName) {
+              approvedSiteNames.push(r.siteName);
+              lastApprovedTask = r.task;
             }
           }
 
-          const ok = await pushCellToCloud(
-            r.siteName,
-            r.building,
-            r.task,
-            r.floor,
-            r.status,
-            r.status === 'none' ? '' : dateVal,
-            r.status === 'none' ? '' : noteVal
-          );
-          if (ok && r.siteName) {
-            approvedSiteNames.push(r.siteName);
-            lastApprovedTask = r.task;
-          }
-
-          if (i < finalRows.length - 1) {
-            await new Promise(res => setTimeout(res, 180));
+          if (i < totalCells - 1) {
+            await new Promise(res => setTimeout(res, 150));
           }
         }
 
-        // 3. 呼叫 resolveWorkerReport 將待審核列標記為「已核准」
-        if (btnApprove) btnApprove.textContent = '標記已核准...';
-        const resolveRes = await resolvePendingInCloud('approved', group.allRowNumbers);
-        if (resolveRes.status !== 'ok') {
-          throw new Error(resolveRes.message || '標記已核准失敗');
+        // 3. 所有網路請求皆成功，呼叫 resolveWorkerReport 正式標記為「已核准」結案
+        if (btnApprove) btnApprove.textContent = '標記結案中...';
+        const resolveRes = await resolvePendingInCloud('approved', group.allRowNumbers, () => {
+          if (btnApprove) btnApprove.textContent = '訊號不穩，重試結案中...';
+        });
+
+        if (!resolveRes.networkOk || resolveRes.data?.status !== 'ok') {
+          saveLocal();
+          renderAll();
+          updateSyncUI('error', '進度已寫入，但標記結案時網路逾時，待審核單已保留');
+          pendingIsProcessing = false;
+          renderPendingReportsList();
+          showAlertNoticeModal(
+            '⚠️ 結案時網路不穩，待審核單已保留',
+            `⚠️ 網路不穩，僅寫入前 ${writtenSuccessCount} 格（標記已核准時連線逾時），待審核單已保留，請於訊號穩定處再按一次核准補齊。`
+          );
+          return;
         }
 
         // 4. 自待審核清單移除該組並觸發最近更新案場置頂排序
@@ -2396,6 +2718,10 @@
           selectedTask = lastApprovedTask;
         }
 
+        const now = new Date();
+        const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        updateSyncUI('connected', `已核准並寫入 Google 試算表（${timeStr}）`);
+
         saveLocal();
         renderAll();
         scrollSiteTabsToFront();
@@ -2406,9 +2732,8 @@
         }
 
         // 5. 透過 report-card.js 產生正式核准版進度圖卡並開啟分享／儲存視窗
-        const officialBlocks = ReportCard.rowsToCardBlocks(finalRows, sites);
-        const now = new Date();
-        const nowStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const officialBlocks = ReportCard.rowsToCardBlocks(effectiveRows, sites);
+        const nowStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${timeStr}`;
         const approvedCanvas = ReportCard.renderCardCanvas({
           title: '工程進度正式核准紀錄單',
           badgeText: '已核准入表',
@@ -2423,19 +2748,46 @@
         });
 
         lastApprovedCanvas = approvedCanvas;
-        const safeSite = (finalRows[0]?.siteName || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
+        const safeSite = (effectiveRows[0]?.siteName || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
         lastApprovedCardFileName = `核准進度_${(group.workDate || getTodayMD()).replace('/', '-')}_${safeSite}_${group.reporter}.png`;
         lastApprovedCardTitle = `工程進度正式核准（${group.workDate || getTodayMD()} ${group.reporter}）`;
 
+        const notFoundBox = document.getElementById('approvedNotFoundBox');
+        const notFoundListEl = document.getElementById('approvedNotFoundList');
+        if (notFoundItems.length > 0) {
+          notFoundListEl.innerHTML = notFoundItems.map(item => `<li>${escapeHtml(item)}</li>`).join('');
+          notFoundBox.classList.remove('hidden');
+        } else {
+          notFoundListEl.innerHTML = '';
+          notFoundBox.classList.add('hidden');
+        }
+
         document.getElementById('approvedCardPreview').src = approvedCanvas.toDataURL('image/png');
+        const extraNewTaskMsg = tasksToCreate.length > 0 ? `（含自動新增 ${tasksToCreate.length} 項新工項）` : '';
         document.getElementById('approvedCardSummary').textContent =
-          `已核准 ${group.reporter}（${group.workDate}）共 ${finalRows.length} 項進度寫入總表，看板與分頁排序已同步更新。`;
+          `已核准 ${group.reporter}（${group.workDate}）成功寫入 ${writtenSuccessCount} 格${extraNewTaskMsg}，看板與分頁排序已同步更新。`;
         document.getElementById('approvedCardModal').classList.remove('hidden');
-        showToast(`✅ 已核准並寫入 ${finalRows.length} 項進度`);
+        showToast(`✅ 已核准並寫入 ${writtenSuccessCount} 格進度`);
+
+        // 若有極少數儲存格回傳 not_found，結案後跳出明確提醒列出清單供工務手動確認
+        if (notFoundItems.length > 0) {
+          showAlertNoticeModal(
+            '⚠️ 部分儲存格未在總表找到（單據已結案）',
+            `本次網路寫入全部完成並已標記「已核准」，但以下 ${notFoundItems.length} 筆在試算表回傳 not_found（可能該棟無此樓層或工項名稱不同），請手動確認：`,
+            notFoundItems
+          );
+        }
       } catch (err) {
         console.error(err);
-        showToast(`❌ 核准過程發生錯誤：${err.message || '請稍後重試'}`);
+        saveLocal();
+        renderAll();
+        updateSyncUI('error', `寫入發生異常，已保留待審核單`);
+        pendingIsProcessing = false;
         renderPendingReportsList();
+        showAlertNoticeModal(
+          '⚠️ 寫入中斷，待審核單已保留',
+          `⚠️ 網路不穩，僅寫入前 ${writtenSuccessCount} 格，待審核單已保留，請於訊號穩定處再按一次核准補齊。`
+        );
       } finally {
         pendingIsProcessing = false;
       }
