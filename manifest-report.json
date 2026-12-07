@@ -1,0 +1,20 @@
+{
+  "id": "./report.html",
+  "name": "工地進度回報",
+  "short_name": "進度回報",
+  "description": "工班專用施工進度回報系統（獨立安裝版）",
+  "start_url": "./report.html",
+  "scope": "./report.html",
+  "display": "standalone",
+  "background_color": "#ea580c",
+  "theme_color": "#ea580c",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icon-report.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,10 +1,12 @@
-const CACHE_NAME = 'site-facade-tracker-v4';
+const CACHE_NAME = 'site-facade-tracker-v5';
 const ASSETS = [
   './',
   './index.html',
   './report.html',
   './manifest.json',
-  './icon.svg'
+  './manifest-report.json',
+  './icon.svg',
+  './icon-report.svg'
 ];
 
 self.addEventListener('install', event => {

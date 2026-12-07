@@ -16,9 +16,11 @@
 | :--- | :--- |
 | `index.html` | 工務端主看板 SPA（立面色塊看板、待審核回報中心、AI 截圖辨識防呆清單、核准文字圖卡產生器） |
 | `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、可擴充多筆回報、記事本文字圖卡下載） |
-| `manifest.json` | PWA 應用程式設定檔（名稱、獨立全螢幕模式、直向鎖定、主題色與圖示） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v4`，納管 `index.html` 與 `report.html`） |
-| `icon.svg` | 512×512 向量應用程式圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
+| `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
+| `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v5`，納管 `index.html`、`report.html` 與兩套 manifest / icon） |
+| `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
+| `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
 
 ---
@@ -146,8 +148,8 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v4'`（納入 `./report.html`）。
-- **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './manifest.json', './icon.svg']`。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v5'`（納管雙 PWA 設定檔與圖示）。
+- **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
   - `activate`：刪除所有名稱不等於 `CACHE_NAME` 的舊快取，並呼叫 `self.clients.claim()` 立即控制已開啟頁面。
