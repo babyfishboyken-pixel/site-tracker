@@ -19,7 +19,7 @@
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v15`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v16`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -101,7 +101,7 @@
 - **`#cloudModal`（雲端同步設定）**：輸入與儲存 `gasUrl`（驗證開頭須為 `https://script.google.com/`），提供「清除連線」與「儲存並立即同步」。
 - **`#siteManageModal`（獨立案場管理彈窗）**：由頂部第 1 層 `🏗️ 案場管理` 開啟，顯示目前檢視案場名稱並整合「📤 分享進度（矩陣圖卡／唯讀連結）」、「＋ 新增工地案場（自訂棟數／樓層／工項）」、「✏️ 修改案場名稱」、「📦 封存完工案場」，下方附「📦 已封存（已完工）案場（共 X 場）」摺疊清單與各案場 `♻️ 還原至看板` 按鈕。
 - **`#shareProgressModal`（統一分享案場進度彈窗）**：整合兩項分享功能：
-  - **功能 A（📊 立面進度矩陣圖卡）**：以 HTML5 Canvas 2x 高解析繪製深色進度圖卡（案場名稱、匯出時間、全案總完成率 `%`、狀態圖例、每棟樓層＋直排中文工項名稱二維進度矩陣），提供 `📲 傳送至 LINE / 分享圖片`（Web Share API 檔案分享，不支援裝置自動下載 PNG）與 `💾 下載圖卡 PNG`。
+  - **功能 A（📊 立面進度矩陣圖卡）**：預覽圖上方提供「勾選要匯出的工項（已選 X / Y 項）」複選膠囊清單與「全選／全不選／僅選目前工項」快捷鈕（開啟預設全選），任一勾選異動即時重繪 HTML5 Canvas 2x 高解析深色進度圖卡（案場名稱、匯出時間、依勾選重算之完成率 `%` 與每層完成數、已篩選標註、少數工項 1～5 項時自動放大欄寬與精簡畫布寬度並於格內顯示日期；0 項時提示並禁用匯出鈕），提供 `📲 傳送至 LINE / 分享圖片`（Web Share API 檔案分享，不支援裝置自動下載 PNG）與 `💾 下載圖卡 PNG`。
   - **功能 B（🔒 唯讀進度看板連結）**：自動產生 `${origin}${pathname}?site=${encodeURIComponent(site.name)}&readonly=1` 並提供一鍵複製。
 - **`#manageTasksModal`（工項管理彈窗）**：頂部整合「＋ 新增施工工項」（開啟 `#addTaskModal`），每列提供 `📌 置頂`、`⬆️`、`⬇️` 即時排序調整、改名與刪除（含紅色二次確認），底部提供 `💾 儲存工項排序` 寫回所有棟別並重新同步。
 - **`#addTaskModal`（新增工項，`z-[55]`）**：可自 `#manageTasksModal` 內開啟，新增工項名稱至當前案場 `site.tasks` 並呼叫雲端 `addTask`（優先取代試算表「補」欄位）。
@@ -161,7 +161,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v15'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v16'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。

@@ -291,15 +291,45 @@
             <h4 class="text-xs sm:text-sm font-extrabold text-sky-300">📊 立面進度矩陣圖卡（含完整工項名稱）</h4>
             <span id="shareMatrixCardMeta" class="text-[11px] text-slate-400 shrink-0"></span>
           </div>
+
+          <!-- 匯出前工項勾選篩選區塊 -->
+          <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-200">
+                勾選要匯出的工項（已選 <span id="shareSelectedTaskCount" class="text-sky-300 font-extrabold">0 / 0</span> 項）
+              </span>
+              <div class="flex items-center gap-1.5 text-[11px]">
+                <button type="button" onclick="selectShareTasksPreset('all')"
+                  class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold transition">
+                  全選
+                </button>
+                <button type="button" onclick="selectShareTasksPreset('none')"
+                  class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-bold transition">
+                  全不選
+                </button>
+                <button type="button" onclick="selectShareTasksPreset('current')"
+                  class="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-bold transition">
+                  僅選目前工項
+                </button>
+              </div>
+            </div>
+            <div id="shareTaskFilterPills" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-0.5">
+              <!-- 動態生成可複選工項膠囊按鈕 -->
+            </div>
+          </div>
+
           <div class="rounded-xl bg-[#0b1120] border border-slate-800 p-2 max-h-[42vh] overflow-auto">
             <img id="shareMatrixCardImg" src="" alt="立面進度矩陣圖卡預覽" class="w-full h-auto rounded-lg shadow-lg" />
+            <div id="shareMatrixEmptyState" class="hidden py-10 px-4 text-center text-xs font-bold text-amber-300">
+              請至少勾選 1 個工項以產生進度圖卡
+            </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button type="button" onclick="shareMatrixProgressCard()"
+            <button type="button" id="btnShareMatrixCard" onclick="shareMatrixProgressCard()"
               class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] transition text-xs sm:text-sm font-extrabold text-white shadow flex items-center justify-center gap-1.5">
               <span>📲</span><span>傳送至 LINE / 分享圖片</span>
             </button>
-            <button type="button" onclick="downloadMatrixProgressCard()"
+            <button type="button" id="btnDownloadMatrixCard" onclick="downloadMatrixProgressCard()"
               class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 active:scale-[0.98] transition text-xs sm:text-sm font-bold text-slate-100 flex items-center justify-center gap-1.5">
               <span>💾</span><span>下載圖卡 PNG</span>
             </button>
@@ -869,6 +899,7 @@
     let lastShareMatrixCanvas = null;
     let lastShareMatrixFileName = '立面進度矩陣圖卡.png';
     let lastShareMatrixTitle = '工地立面進度矩陣圖卡';
+    let shareSelectedTasks = new Set();
 
     function getEffectiveGasUrl() {
       return gasUrl || (isReadonlyMode ? DEFAULT_READONLY_GAS_URL : '');
@@ -1587,26 +1618,68 @@
       ctx.closePath();
     }
 
-    function renderSiteMatrixCardCanvas(site) {
+    function calcFilteredSiteCompletion(site, taskList) {
+      let total = 0, done = 0;
+      const buildings = Array.isArray(site?.buildings) ? site.buildings : [];
+      const floors = Array.isArray(site?.floors) ? site.floors : [];
+      const tasks = Array.isArray(taskList) ? taskList : [];
+      buildings.forEach(b => {
+        tasks.forEach(t => {
+          floors.forEach(f => {
+            total++;
+            const rec = site.data?.[b]?.[t]?.[f];
+            if (rec && rec.status === 'done') done++;
+          });
+        });
+      });
+      return {
+        done,
+        total,
+        pct: total === 0 ? 0 : Math.round((done / total) * 100)
+      };
+    }
+
+    function renderSiteMatrixCardCanvas(site, selectedTasks) {
       const buildings = Array.isArray(site.buildings) ? site.buildings : [];
       const floors = Array.isArray(site.floors) ? [...site.floors].reverse() : []; // 頂層至 1F
-      const tasks = Array.isArray(site.tasks) ? site.tasks : [];
+      const allSiteTasks = Array.isArray(site.tasks) ? site.tasks : [];
+      const tasks = Array.isArray(selectedTasks) ? selectedTasks : allSiteTasks;
+      const isFiltered = tasks.length < allSiteTasks.length;
 
       const scale = 2; // 高解析度 2x Retina
-      const padX = 28;
-      const padY = 28;
-      const cardPad = 18;
-      const leftColW = 112; // 樓層 + 完成比例
-      const cellW = 34;     // 每項工項欄寬
-      const rowH = 30;      // 每樓層列高
+      const isCompact = tasks.length <= 5;
+      const padX = isCompact ? 22 : 28;
+      const padY = 26;
+      const cardPad = isCompact ? 16 : 18;
+      const leftColW = isCompact ? 104 : 112; // 樓層 + 完成比例
+
+      // 依勾選工項數自適應每欄基礎寬度與畫布最小寬度，避免少數工項時產生多餘空白
+      const baseCellW = tasks.length <= 1 ? 110
+        : tasks.length === 2 ? 92
+        : tasks.length === 3 ? 76
+        : tasks.length === 4 ? 64
+        : tasks.length === 5 ? 54
+        : tasks.length <= 8 ? 42
+        : 34;
+
+      const minCanvasW = isCompact ? 480 : 680;
+      const rawMatrixW = leftColW + Math.max(tasks.length, 1) * baseCellW;
+      const logicalW = Math.max(minCanvasW, padX * 2 + cardPad * 2 + rawMatrixW);
+      const innerCardW = logicalW - padX * 2;
+      const usableTableW = innerCardW - cardPad * 2;
+
+      // 讓矩陣欄位寬度自然撐滿卡片內寬，維持左右對齊、比例緊湊美觀
+      const cellW = tasks.length > 0
+        ? Math.max(baseCellW, Math.floor((usableTableW - leftColW) / tasks.length))
+        : baseCellW;
+      const matrixW = leftColW + Math.max(tasks.length, 1) * cellW;
+
+      const rowH = 30; // 每樓層列高
       const bldgTitleH = 38;
       const bldgGap = 20;
 
       const maxTaskChars = tasks.reduce((mx, t) => Math.max(mx, Array.from(String(t || '')).length), 4);
       const taskHeaderH = Math.max(96, maxTaskChars * 16 + 24);
-
-      const matrixW = leftColW + Math.max(tasks.length, 1) * cellW;
-      const logicalW = Math.max(760, padX * 2 + cardPad * 2 + matrixW);
 
       const topHeaderH = 92;
       const legendH = 42;
@@ -1628,32 +1701,21 @@
       ctx.fillStyle = '#0b1120';
       ctx.fillRect(0, 0, logicalW, logicalH);
 
-      // 頂部案場標題與總完成率卡片
+      // 頂部案場標題與篩選後總完成率卡片
       const now = new Date();
       const exportTimeStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      const sitePct = calcSiteCompletion(site);
+      const { pct: sitePct } = calcFilteredSiteCompletion(site, tasks);
 
       let cursorY = padY;
-      drawRoundedRectPath(ctx, padX, cursorY, logicalW - padX * 2, topHeaderH, 16);
+      drawRoundedRectPath(ctx, padX, cursorY, innerCardW, topHeaderH, 16);
       ctx.fillStyle = '#111c33';
       ctx.fill();
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // 左側：案場名稱與匯出時間
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = `800 26px ${fontSans}`;
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
-      ctx.fillText(`🏗️ ${site.name}`, padX + 20, cursorY + 34);
-
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = `600 13px ${fontSans}`;
-      ctx.fillText(`立面施工進度矩陣總覽　｜　匯出時間：${exportTimeStr}`, padX + 20, cursorY + 67);
-
-      // 右側：全案總完成率徽章
-      const pctBoxW = 148;
+      // 右側：總完成率徽章
+      const pctBoxW = isCompact ? 116 : 148;
       const pctBoxH = 66;
       const pctBoxX = logicalW - padX - pctBoxW - 14;
       const pctBoxY = cursorY + (topHeaderH - pctBoxH) / 2;
@@ -1665,18 +1727,34 @@
       ctx.stroke();
 
       ctx.fillStyle = '#a7f3d0';
-      ctx.font = `700 11px ${fontSans}`;
+      ctx.font = `700 ${isCompact ? 10 : 11}px ${fontSans}`;
       ctx.textAlign = 'center';
-      ctx.fillText('全案總完成率', pctBoxX + pctBoxW / 2, pctBoxY + 19);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isFiltered ? '篩選項目完成率' : '全案總完成率', pctBoxX + pctBoxW / 2, pctBoxY + 19);
 
       ctx.fillStyle = '#00FF00';
-      ctx.font = `900 28px ${fontMono}`;
+      ctx.font = `900 ${isCompact ? 24 : 28}px ${fontMono}`;
       ctx.fillText(`${sitePct}%`, pctBoxX + pctBoxW / 2, pctBoxY + 47);
+
+      // 左側：案場名稱與匯出時間／篩選標註
+      const maxTitleW = Math.max(180, pctBoxX - (padX + 20) - 12);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `800 ${isCompact ? 21 : 26}px ${fontSans}`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(`🏗️ ${site.name}`, padX + 18, cursorY + 34, maxTitleW);
+
+      const subtitleText = isFiltered
+        ? `已篩選 ${tasks.length} 項工項｜匯出：${exportTimeStr}`
+        : `立面施工進度矩陣總覽｜匯出：${exportTimeStr}`;
+      ctx.fillStyle = isFiltered ? '#7dd3fc' : '#94a3b8';
+      ctx.font = `600 ${isCompact ? 11.5 : 13}px ${fontSans}`;
+      ctx.fillText(subtitleText, padX + 18, cursorY + 67, maxTitleW);
 
       cursorY += topHeaderH + 14;
 
       // 狀態圖例列
-      drawRoundedRectPath(ctx, padX, cursorY, logicalW - padX * 2, legendH, 12);
+      drawRoundedRectPath(ctx, padX, cursorY, innerCardW, legendH, 12);
       ctx.fillStyle = '#0f172a';
       ctx.fill();
       ctx.strokeStyle = '#1e293b';
@@ -1689,32 +1767,35 @@
         { color: '#FF5252', stroke: '#f87171', label: '缺料/待修' },
         { color: '#1e293b', stroke: '#475569', label: '未施作' }
       ];
-      let lx = padX + 18;
+      const legendSquareSize = isCompact ? 13 : 16;
+      const legendGap = isCompact ? 28 : 44;
+      let lx = padX + 16;
       const ly = cursorY + legendH / 2;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.font = `700 13px ${fontSans}`;
+      ctx.font = `700 ${isCompact ? 11.5 : 13}px ${fontSans}`;
       legends.forEach(item => {
-        drawRoundedRectPath(ctx, lx, ly - 8, 16, 16, 4);
+        drawRoundedRectPath(ctx, lx, ly - legendSquareSize / 2, legendSquareSize, legendSquareSize, 4);
         ctx.fillStyle = item.color;
         ctx.fill();
         ctx.strokeStyle = item.stroke;
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.fillStyle = '#cbd5e1';
-        ctx.fillText(item.label, lx + 23, ly + 1);
-        lx += ctx.measureText(item.label).width + 48;
+        ctx.fillText(item.label, lx + legendSquareSize + 6, ly + 1);
+        lx += ctx.measureText(item.label).width + legendSquareSize + legendGap;
       });
 
-      ctx.textAlign = 'right';
-      ctx.fillStyle = '#64748b';
-      ctx.font = `600 12px ${fontSans}`;
-      ctx.fillText(`共 ${buildings.length} 棟 ・ ${floors.length} 層 ・ ${tasks.length} 項工項`, logicalW - padX - 18, ly + 1);
+      if (!isCompact) {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#64748b';
+        ctx.font = `600 12px ${fontSans}`;
+        ctx.fillText(`共 ${buildings.length} 棟 ・ ${floors.length} 層 ・ ${tasks.length} 項工項`, logicalW - padX - 18, ly + 1);
+      }
 
       cursorY += legendH + 16;
 
       // 依序繪製每一棟的二維矩陣表
-      const innerCardW = logicalW - padX * 2;
       const tableStartX = padX + Math.floor((innerCardW - matrixW) / 2);
 
       buildings.forEach(bldg => {
@@ -1736,7 +1817,7 @@
 
         // 棟別標題列
         const titleY = cursorY + cardPad;
-        drawRoundedRectPath(ctx, tableStartX, titleY, 72, 28, 7);
+        drawRoundedRectPath(ctx, tableStartX, titleY, 70, 28, 7);
         ctx.fillStyle = '#1e293b';
         ctx.fill();
         ctx.strokeStyle = '#334155';
@@ -1747,12 +1828,12 @@
         ctx.font = `800 15px ${fontSans}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(bldg, tableStartX + 36, titleY + 14);
+        ctx.fillText(bldg, tableStartX + 35, titleY + 14);
 
         ctx.fillStyle = '#94a3b8';
-        ctx.font = `700 13px ${fontSans}`;
+        ctx.font = `700 ${isCompact ? 12 : 13}px ${fontSans}`;
         ctx.textAlign = 'left';
-        ctx.fillText(`完成進度：${bldgDone}/${bldgTotal} 項（${bldgPct}%）`, tableStartX + 84, titleY + 14);
+        ctx.fillText(`完成進度：${bldgDone}/${bldgTotal} 項（${bldgPct}%）`, tableStartX + 82, titleY + 14);
 
         ctx.fillStyle = '#64748b';
         ctx.font = `600 12px ${fontSans}`;
@@ -1774,7 +1855,7 @@
         ctx.stroke();
 
         ctx.fillStyle = '#cbd5e1';
-        ctx.font = `800 13px ${fontSans}`;
+        ctx.font = `800 12.5px ${fontSans}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('樓層 / 完成', tableStartX + leftColW / 2, headerTopY + taskHeaderH - 18);
@@ -1827,7 +1908,7 @@
           ctx.lineTo(tableStartX + leftColW, rowY + rowH);
           ctx.stroke();
 
-          // 樓層名稱 + 該層完成比例
+          // 樓層名稱 + 該層完成比例（依勾選工項重新計算）
           ctx.textBaseline = 'middle';
           ctx.textAlign = 'left';
           ctx.fillStyle = '#ffffff';
@@ -1839,10 +1920,11 @@
           ctx.font = `700 11px ${fontMono}`;
           ctx.fillText(`${fDone}/${tasks.length}`, tableStartX + leftColW - 10, rowY + rowH / 2);
 
-          // 中間各工項狀態色塊
+          // 中間各工項狀態色塊（欄寬充足時同步顯示完工日期）
           tasks.forEach((t, tIdx) => {
             const colX = tableStartX + leftColW + tIdx * cellW;
-            const st = site.data?.[bldg]?.[t]?.[floor]?.status || 'none';
+            const rec = site.data?.[bldg]?.[t]?.[floor] || { status: 'none', date: '' };
+            const st = rec.status || 'none';
             const bx = colX + 5;
             const by = rowY + 5;
             const bw = cellW - 10;
@@ -1865,6 +1947,14 @@
               ctx.lineWidth = 1;
               ctx.stroke();
             }
+
+            if (bw >= 56 && st !== 'none' && rec.date) {
+              ctx.fillStyle = st === 'issue' ? '#ffffff' : '#0f172a';
+              ctx.font = `800 10.5px ${fontSans}`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(String(rec.date), bx + bw / 2, by + bh / 2 + 0.5, bw - 8);
+            }
           });
 
           rowY += rowH;
@@ -1875,12 +1965,131 @@
 
       // 底部頁尾標註
       ctx.fillStyle = '#475569';
-      ctx.font = `600 12px ${fontSans}`;
+      ctx.font = `600 11.5px ${fontSans}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`工地立面進度看板｜${site.name}｜產生時間 ${exportTimeStr}`, logicalW / 2, logicalH - padY / 2 - 6);
+      ctx.fillText(
+        `工地立面進度看板｜${site.name}｜共 ${buildings.length} 棟・${tasks.length} 項工項｜${exportTimeStr}`,
+        logicalW / 2,
+        logicalH - padY / 2 - 6
+      );
 
       return canvas;
+    }
+
+    function getOrderedShareSelectedTasks(site) {
+      return (site?.tasks || []).filter(t => shareSelectedTasks.has(t));
+    }
+
+    function renderShareTaskFilterPills() {
+      const site = sites[activeSiteIdx];
+      const pillsEl = document.getElementById('shareTaskFilterPills');
+      const countEl = document.getElementById('shareSelectedTaskCount');
+      if (!site || !pillsEl) return;
+
+      const allTasks = Array.isArray(site.tasks) ? site.tasks : [];
+      const selectedList = getOrderedShareSelectedTasks(site);
+      if (countEl) {
+        countEl.textContent = `${selectedList.length} / ${allTasks.length}`;
+      }
+
+      pillsEl.innerHTML = allTasks.map((t, idx) => {
+        const active = shareSelectedTasks.has(t);
+        return `
+          <button type="button" onclick="toggleShareTaskFilter(${idx})"
+            class="px-2.5 py-1 rounded-full border text-xs transition ${
+              active
+                ? 'bg-sky-500 border-sky-300 text-slate-950 font-extrabold shadow-sm'
+                : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200 font-semibold'
+            }">
+            ${active ? '✓ ' : ''}${escapeHtml(t)}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function updateShareMatrixPreview() {
+      const site = sites[activeSiteIdx];
+      if (!site) return;
+
+      const selectedList = getOrderedShareSelectedTasks(site);
+      const imgEl = document.getElementById('shareMatrixCardImg');
+      const emptyEl = document.getElementById('shareMatrixEmptyState');
+      const metaEl = document.getElementById('shareMatrixCardMeta');
+      const btnShare = document.getElementById('btnShareMatrixCard');
+      const btnDownload = document.getElementById('btnDownloadMatrixCard');
+
+      renderShareTaskFilterPills();
+
+      if (selectedList.length === 0) {
+        lastShareMatrixCanvas = null;
+        if (imgEl) {
+          imgEl.src = '';
+          imgEl.classList.add('hidden');
+        }
+        if (emptyEl) emptyEl.classList.remove('hidden');
+        if (metaEl) metaEl.textContent = `${site.buildings.length} 棟・已選 0 項工項`;
+        [btnShare, btnDownload].forEach(b => {
+          if (!b) return;
+          b.disabled = true;
+          b.classList.add('opacity-45', 'cursor-not-allowed');
+        });
+        return;
+      }
+
+      const canvas = renderSiteMatrixCardCanvas(site, selectedList);
+      lastShareMatrixCanvas = canvas;
+
+      const { pct } = calcFilteredSiteCompletion(site, selectedList);
+      const safeName = String(site.name || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
+      const dateTag = getTodayMD().replace('/', '-');
+      const filterTag = selectedList.length === 1
+        ? `_${String(selectedList[0]).replace(/[\\/:*?"<>|\s]+/g, '')}`
+        : (selectedList.length < (site.tasks || []).length ? `_篩選${selectedList.length}項` : '');
+      lastShareMatrixFileName = `立面進度矩陣_${safeName}${filterTag}_${dateTag}.png`;
+      lastShareMatrixTitle = `${site.name} 立面進度矩陣（${selectedList.length}項・${pct}%）`;
+
+      if (imgEl) {
+        imgEl.src = canvas.toDataURL('image/png');
+        imgEl.classList.remove('hidden');
+      }
+      if (emptyEl) emptyEl.classList.add('hidden');
+      if (metaEl) {
+        metaEl.textContent = `${site.buildings.length} 棟・${selectedList.length} 項工項・進度 ${pct}%`;
+      }
+      [btnShare, btnDownload].forEach(b => {
+        if (!b) return;
+        b.disabled = false;
+        b.classList.remove('opacity-45', 'cursor-not-allowed');
+      });
+    }
+
+    function toggleShareTaskFilter(taskIdx) {
+      const site = sites[activeSiteIdx];
+      const taskName = site?.tasks?.[taskIdx];
+      if (!taskName) return;
+      if (shareSelectedTasks.has(taskName)) {
+        shareSelectedTasks.delete(taskName);
+      } else {
+        shareSelectedTasks.add(taskName);
+      }
+      updateShareMatrixPreview();
+    }
+
+    function selectShareTasksPreset(preset) {
+      const site = sites[activeSiteIdx];
+      if (!site) return;
+      const allTasks = Array.isArray(site.tasks) ? site.tasks : [];
+
+      if (preset === 'all') {
+        shareSelectedTasks = new Set(allTasks);
+      } else if (preset === 'none') {
+        shareSelectedTasks = new Set();
+      } else if (preset === 'current') {
+        const cur = allTasks.includes(selectedTask) ? selectedTask : (allTasks[0] || '');
+        shareSelectedTasks = cur ? new Set([cur]) : new Set();
+      }
+      updateShareMatrixPreview();
     }
 
     function openShareProgressModal() {
@@ -1893,17 +2102,9 @@
       document.getElementById('siteManageModal').classList.add('hidden');
       document.getElementById('shareProgressModalTitle').textContent = `📤 分享進度 — ${site.name}`;
 
-      // 功能 A：即時生成高解析立面進度矩陣圖卡
-      const canvas = renderSiteMatrixCardCanvas(site);
-      lastShareMatrixCanvas = canvas;
-      const safeName = String(site.name || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
-      const dateTag = getTodayMD().replace('/', '-');
-      lastShareMatrixFileName = `立面進度矩陣_${safeName}_${dateTag}.png`;
-      lastShareMatrixTitle = `${site.name} 立面進度矩陣總覽（${calcSiteCompletion(site)}%）`;
-
-      document.getElementById('shareMatrixCardImg').src = canvas.toDataURL('image/png');
-      document.getElementById('shareMatrixCardMeta').textContent =
-        `${site.buildings.length} 棟・${site.tasks.length} 項工項・總進度 ${calcSiteCompletion(site)}%`;
+      // 開啟視窗時預設全選目前案場的所有工項，並即時生成預覽圖卡
+      shareSelectedTasks = new Set(Array.isArray(site.tasks) ? site.tasks : []);
+      updateShareMatrixPreview();
 
       // 功能 B：產生唯讀進度看板連結（目前網址?site=目前案場名稱&readonly=1）
       const baseUrl = window.location.origin + window.location.pathname;
