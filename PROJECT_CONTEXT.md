@@ -15,11 +15,11 @@
 | 檔案 | 用途說明 |
 | :--- | :--- |
 | `index.html` | 工務端主看板 SPA（立面色塊看板、圖卡化待審核回報中心、AI 截圖辨識防呆清單、正式核准圖卡分享） |
-| `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、可擴充多筆回報、兩段式先預覽圖卡再送出與原生分享／儲存） |
+| `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、動態新增工地案場含相似名稱防呆、可擴充多筆回報、兩段式先預覽圖卡再送出與原生分享／儲存） |
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v10`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v11`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -149,7 +149,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v10'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v11'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -345,7 +345,8 @@
 ### 5.8 案場與工項管理 API（`createSite` / `renameSite` / `archiveSite` / `renameTask` / `deleteTask`）
 - **統一請求方式**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`、`redirect: 'follow'`，透過 `postGasJsonWithRetry` 讀取回應 JSON）。
 - **動態新增工地案場（`createSite`）**：`{ action: "createSite", siteName, buildings: [{ name, maxFloor, hasMezzanine, hasR, hasR2, floors }], tasks: [...] }`
-  - 後端檢查 `siteName` 與 `'[已完工] ' + siteName` 未重複後建立新工作表，依既定 `parseSiteSheet(sheet)` 格式寫入第 1 列總表標題、各棟標題列、樓層表頭列（`'項目'` + `'1'` + 選配 `'隔層'` + `'2'..maxFloor` + 選配 `'R'`/`'R2'`）、工項列＋每棟 3 列 `'補'` 預留欄、棟間空列、框線與凍結第一欄；建立成功後前端重新拉取並置頂切換。
+  - `index.html`（工務主看板）與 `report.html`（工班回報頁）皆支援此動態建表彈窗；`report.html` 額外內建「相似名稱部分重疊防呆確認」（如現有「中福薪窩成家」而輸入「中福」時跳出二次確認），建立成功後自動重新載入最新案場並直接選取新案場供工班立刻填報（維持隱私隔離、不顯示完工百分比）。
+  - 後端檢查 `siteName` 與 `'[已完工] ' + siteName` 未重複後建立新工作表，依既定 `parseSiteSheet(sheet)` 格式寫入第 1 列總表標題、各棟標題列、樓層表頭列（`'項目'` + `'1'` + 選配 `'隔層'` + `'2'..maxFloor` + 選配 `'R'`/`'R2'`）、工項列＋每棟 3 列 `'補'` 預留欄、棟間空列、框線與凍結第一欄；建立成功後主看板端重新拉取並置頂切換。
 - **修改案場名稱（`renameSite`）**：`{ action: "renameSite", oldName, newName }`
   - 後端檢查新名稱未重複後呼叫 `sheet.setName(newName)`；若存在 `工班回報待審核` 分頁，同步將 `審核狀態 === '待審核'` 且 `案場 === oldName` 的列更新為 `newName`。前端同步更新 `sites`、`site_tracker_recent_order` 與記憶體待審核卡片。
 - **封存完工案場（`archiveSite`）**：`{ action: "archiveSite", siteName }`
