@@ -61,6 +61,21 @@
   <!-- 主內容區 -->
   <main class="flex-1 max-w-2xl w-full mx-auto px-3 py-4 space-y-4">
 
+    <!-- 本機未送出草稿重送橫幅（localStorage['worker_report_draft'] 尚有暫存回報時自動顯示） -->
+    <div id="pendingDraftBanner" class="hidden rounded-2xl bg-amber-500/15 border-2 border-amber-400/75 p-3.5 shadow-xl space-y-2">
+      <button type="button" id="btnResendDraft" onclick="resendPendingDraft()"
+        class="tap-btn w-full py-3 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-extrabold shadow flex items-center justify-center gap-1.5 text-center leading-snug">
+        <span id="btnResendDraftLabel">📤 尚有 1 筆未送出的暫存回報（走到有訊號處點此重送）</span>
+      </button>
+      <div class="flex items-center justify-between gap-2 px-1">
+        <span id="pendingDraftSummary" class="text-[11px] text-amber-200/90 truncate"></span>
+        <button type="button" id="btnDiscardDraft" onclick="discardPendingDraft()"
+          class="text-[11px] text-slate-400 hover:text-red-300 underline shrink-0">
+          捨棄暫存
+        </button>
+      </div>
+    </div>
+
     <!-- 填寫表單容器 -->
     <div id="reportFormView" class="space-y-4">
 
@@ -177,7 +192,7 @@
         </button>
         <button onclick="confirmSubmitDraft()" id="btnConfirmSubmit" type="button"
           class="tap-btn w-full py-3 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-extrabold shadow flex items-center justify-center gap-1.5">
-          <span>✅</span><span>確認無誤並送出</span>
+          <span id="btnConfirmSubmitLabel">✅ 確認無誤並送出</span>
         </button>
       </div>
     </div>
@@ -321,6 +336,9 @@
     let lastSubmittedFileName = '工程進度回報.png';
     let lastSubmittedTitle = '工程施工進度回報單';
     let pendingSubmitDraft = null;
+    let isSubmittingReport = false;
+    const WORKER_DRAFT_STORAGE_KEY = 'worker_report_draft';
+    const OFFLINE_SAVED_ALERT_MSG = '⚠️ 工地訊號不穩，您的回報已暫存於手機！請移動至有訊號處點擊畫面頂部的「重新送出」按鈕。';
 
     // 支援首次透過工務分享連結 ?api=... 自動寫入連線網址並清除網址列參數
     (function bootstrapApiFromQuery() {
@@ -1057,6 +1075,79 @@
       return { reporter, workDateMD, preparedBlocks };
     }
 
+    function generateSubmissionId() {
+      return `sub_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    }
+
+    function loadPendingReportDraft() {
+      try {
+        const raw = localStorage.getItem(WORKER_DRAFT_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.blocks) || parsed.blocks.length === 0) return null;
+        return parsed;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function savePendingReportDraft(draftPayload) {
+      try {
+        localStorage.setItem(WORKER_DRAFT_STORAGE_KEY, JSON.stringify(draftPayload));
+      } catch (e) {
+        // 若夾帶照片過大導致手機 localStorage 容量不足，降級保存不含照片的文字草稿避免整個流程中斷
+        try {
+          const fallback = {
+            ...draftPayload,
+            blocks: draftPayload.blocks.map(b => ({ ...b, imageBase64: '', mimeType: '' })),
+            photoOmittedInDraft: true
+          };
+          localStorage.setItem(WORKER_DRAFT_STORAGE_KEY, JSON.stringify(fallback));
+        } catch (e2) {
+          console.error('Failed to persist worker_report_draft:', e2);
+        }
+      }
+      renderPendingDraftBanner();
+    }
+
+    function clearPendingReportDraft() {
+      try {
+        localStorage.removeItem(WORKER_DRAFT_STORAGE_KEY);
+      } catch (e) {}
+      renderPendingDraftBanner();
+    }
+
+    function renderPendingDraftBanner() {
+      const banner = document.getElementById('pendingDraftBanner');
+      const summaryEl = document.getElementById('pendingDraftSummary');
+      const labelEl = document.getElementById('btnResendDraftLabel');
+      if (!banner) return;
+
+      const draft = loadPendingReportDraft();
+      if (!draft) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      const siteNames = [...new Set(draft.blocks.map(b => b.siteName).filter(Boolean))];
+      const photoCnt = draft.blocks.filter(b => Boolean(b.imageBase64)).length;
+      const photoTag = photoCnt > 0 ? `・含 ${photoCnt} 張照片` : '';
+      if (summaryEl) {
+        summaryEl.textContent = `${draft.reporter || '未填姓名'}｜${draft.workDate || ''}｜${siteNames.join('、') || '工地'}（共 ${draft.blocks.length} 組${photoTag}）`;
+      }
+      if (labelEl && !isSubmittingReport) {
+        labelEl.textContent = '📤 尚有 1 筆未送出的暫存回報（走到有訊號處點此重送）';
+      }
+      banner.classList.remove('hidden');
+    }
+
+    function discardPendingDraft() {
+      if (isSubmittingReport) return;
+      if (!confirm('確定要捨棄這筆尚未送出的暫存回報嗎？捨棄後將無法還原。')) return;
+      clearPendingReportDraft();
+      showToast('🗑️ 已清除本機暫存回報');
+    }
+
     function openPreviewCardModal() {
       const draft = buildValidatedDraft();
       if (!draft) return;
@@ -1073,108 +1164,239 @@
         sitesLookup: availableSites
       });
 
-      pendingSubmitDraft = { ...draft, previewCanvas };
+      pendingSubmitDraft = {
+        ...draft,
+        submissionId: generateSubmissionId(),
+        previewCanvas
+      };
 
       const photoCount = draft.preparedBlocks.filter(b => b.imageBase64).length;
       const photoNote = photoCount > 0 ? `（含 ${photoCount} 張現場照片）` : '';
       document.getElementById('previewModalMeta').textContent =
         `共 ${draft.preparedBlocks.length} 組回報明細${photoNote}，核對無誤後請按「確認無誤並送出」`;
       document.getElementById('previewModalImg').src = previewCanvas.toDataURL('image/png');
+      document.getElementById('btnConfirmSubmit').disabled = false;
+      document.getElementById('btnBackToEdit').disabled = false;
+      document.getElementById('btnConfirmSubmitLabel').textContent = '✅ 確認無誤並送出';
       document.getElementById('previewCardModal').classList.remove('hidden');
     }
 
     function closePreviewCardModal() {
+      if (isSubmittingReport) return;
       document.getElementById('previewCardModal').classList.add('hidden');
     }
 
-    async function confirmSubmitDraft() {
-      if (!pendingSubmitDraft) return;
-      if (!gasUrl) {
-        closePreviewCardModal();
-        showToast('⚠️ 請先設定工地連線網址');
-        openApiConfigModal();
-        return;
+    async function submitWorkerReportWithRetry(draftPayload, options = {}) {
+      const targetUrl = gasUrl || DEFAULT_GAS_URL;
+      const hasPhoto = Array.isArray(draftPayload.blocks) && draftPayload.blocks.some(b => Boolean(b.imageBase64));
+      const timeoutMs = hasPhoto ? 12000 : 6000; // 純文字 6 秒、含照片 12 秒
+      const maxRetries = 2; // 最多重試 2 次（共嘗試 3 次）
+      const retryDelayMs = 1500; // 間隔 1.5 秒
+      const onRetry = typeof options.onRetry === 'function' ? options.onRetry : null;
+
+      let lastErr = null;
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        if (attempt > 0) {
+          if (onRetry) onRetry(attempt, maxRetries);
+          await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+        }
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const res = await fetch(targetUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            redirect: 'follow',
+            signal: controller.signal,
+            body: JSON.stringify({
+              action: 'submitWorkerReport',
+              submissionId: draftPayload.submissionId,
+              reporter: draftPayload.reporter,
+              workDate: draftPayload.workDate,
+              blocks: draftPayload.blocks
+            })
+          });
+          clearTimeout(timer);
+
+          if (!res.ok) {
+            throw Object.assign(new Error(`HTTP ${res.status}`), { isNetworkError: true });
+          }
+
+          const rawText = await res.text();
+          let json;
+          try {
+            json = JSON.parse(rawText);
+          } catch (parseErr) {
+            throw Object.assign(
+              new Error('後端尚未更新 submitWorkerReport，請聯繫工務更新 Apps Script 部署版本'),
+              { isNetworkError: false }
+            );
+          }
+
+          if (json.status !== 'ok') {
+            throw Object.assign(new Error(json.message || '送出失敗，請稍後再試'), { isNetworkError: false });
+          }
+
+          return json;
+        } catch (err) {
+          clearTimeout(timer);
+          lastErr = err;
+          // 明確的後端業務邏輯錯誤不再盲目重試；網路斷線、逾時或 5xx 則自動重試
+          if (err && err.isNetworkError === false) {
+            throw err;
+          }
+        }
       }
 
-      const { reporter, workDateMD, preparedBlocks } = pendingSubmitDraft;
+      throw Object.assign(
+        new Error(lastErr?.name === 'AbortError' ? '連線逾時' : (lastErr?.message || '網路不穩')),
+        { isNetworkError: true }
+      );
+    }
+
+    function handleSubmitSuccess(draftPayload, json) {
+      const { reporter, workDate, blocks: submittedBlocks } = draftPayload;
+
+      // 送出確認成功後才清除本機暫存草稿並隱藏頂部橫幅
+      clearPendingReportDraft();
+
+      // 產生正式已送出版本的高解析彙整圖卡
+      const finalCanvas = ReportCard.renderCardCanvas({
+        title: '工程施工進度回報單',
+        badgeText: '已送出待審核',
+        accentColor: '#ea580c',
+        siteHeaderBg: '#fff7ed',
+        siteHeaderText: '#9a3412',
+        workDate,
+        reporter,
+        blocks: submittedBlocks,
+        sitesLookup: availableSites
+      });
+
+      lastSubmittedCanvas = finalCanvas;
+      const safeSite = (submittedBlocks[0]?.siteName || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
+      lastSubmittedFileName = `進度回報_${workDate.replace('/', '-')}_${safeSite}_${reporter}.png`;
+      lastSubmittedTitle = `工程施工進度回報（${workDate} ${reporter}）`;
+
+      document.getElementById('notepadCardPreview').src = finalCanvas.toDataURL('image/png');
+      const totalRows = json.insertedCount || submittedBlocks.reduce((acc, b) => acc + b.floors.length * b.tasks.length, 0);
+      document.getElementById('successDetailText').textContent =
+        `填寫人：${reporter}　｜　施作日期：${workDate}　｜　共送出 ${submittedBlocks.length} 組（${totalRows} 筆明細）`;
+
+      pendingSubmitDraft = null;
+      document.getElementById('previewCardModal').classList.add('hidden');
+      document.getElementById('reportFormView').classList.add('hidden');
+      document.getElementById('successView').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast('✅ 已送出回報，待工務確認');
+    }
+
+    async function confirmSubmitDraft() {
+      if (!pendingSubmitDraft || isSubmittingReport) return;
+      if (!gasUrl) {
+        gasUrl = DEFAULT_GAS_URL;
+      }
+
+      const { submissionId, reporter, workDateMD, preparedBlocks } = pendingSubmitDraft;
       localStorage.setItem('worker_report_name', reporter);
       if (preparedBlocks[0]?.siteName) {
         localStorage.setItem('worker_report_last_site', preparedBlocks[0].siteName);
       }
 
+      const draftPayload = {
+        submissionId: submissionId || generateSubmissionId(),
+        reporter,
+        workDate: workDateMD,
+        blocks: preparedBlocks,
+        savedAt: new Date().toISOString()
+      };
+
+      // 1. 送出前先鎖定按鈕防連點，並寫入 localStorage 本機草稿保險箱
+      isSubmittingReport = true;
       const btnConfirm = document.getElementById('btnConfirmSubmit');
       const btnBack = document.getElementById('btnBackToEdit');
+      const btnLabel = document.getElementById('btnConfirmSubmitLabel');
       btnConfirm.disabled = true;
       btnBack.disabled = true;
+      btnConfirm.classList.add('opacity-75');
+      btnLabel.textContent = '傳送中...';
 
-      closePreviewCardModal();
-      setLoading(
-        true,
-        '正在送出回報至待審核區...',
-        preparedBlocks.some(b => b.imageBase64) ? '正在同步備份現場照片至 Google 雲端，請稍候...' : '寫入工班回報待審核表中...'
-      );
+      savePendingReportDraft(draftPayload);
 
       try {
-        const res = await fetch(gasUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          redirect: 'follow',
-          body: JSON.stringify({
-            action: 'submitWorkerReport',
-            reporter,
-            workDate: workDateMD,
-            blocks: preparedBlocks
-          })
+        const json = await submitWorkerReportWithRetry(draftPayload, {
+          onRetry: (attempt, maxRetries) => {
+            btnLabel.textContent = `訊號不穩，自動重試中 (${attempt}/${maxRetries})...`;
+          }
         });
-
-        const rawText = await res.text();
-        let json;
-        try {
-          json = JSON.parse(rawText);
-        } catch (parseErr) {
-          throw new Error('後端尚未更新 submitWorkerReport，請聯繫工務更新 Apps Script 部署版本');
-        }
-
-        if (json.status !== 'ok') {
-          throw new Error(json.message || '送出失敗，請稍後再試');
-        }
-
-        // 產生正式已送出版本的高解析彙整圖卡
-        const finalCanvas = ReportCard.renderCardCanvas({
-          title: '工程施工進度回報單',
-          badgeText: '已送出待審核',
-          accentColor: '#ea580c',
-          siteHeaderBg: '#fff7ed',
-          siteHeaderText: '#9a3412',
-          workDate: workDateMD,
-          reporter,
-          blocks: preparedBlocks,
-          sitesLookup: availableSites
-        });
-
-        lastSubmittedCanvas = finalCanvas;
-        const safeSite = (preparedBlocks[0]?.siteName || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
-        lastSubmittedFileName = `進度回報_${workDateMD.replace('/', '-')}_${safeSite}_${reporter}.png`;
-        lastSubmittedTitle = `工程施工進度回報（${workDateMD} ${reporter}）`;
-
-        document.getElementById('notepadCardPreview').src = finalCanvas.toDataURL('image/png');
-        const totalRows = json.insertedCount || preparedBlocks.reduce((acc, b) => acc + b.floors.length * b.tasks.length, 0);
-        document.getElementById('successDetailText').textContent =
-          `填寫人：${reporter}　｜　施作日期：${workDateMD}　｜　共送出 ${preparedBlocks.length} 組（${totalRows} 筆明細）`;
-
-        pendingSubmitDraft = null;
-        setLoading(false);
-        document.getElementById('reportFormView').classList.add('hidden');
-        document.getElementById('successView').classList.remove('hidden');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        showToast('✅ 已送出回報，待工務確認');
+        isSubmittingReport = false;
+        handleSubmitSuccess(draftPayload, json);
       } catch (err) {
         console.error(err);
-        setLoading(false);
-        showToast(`❌ ${err.message || '送出失敗，請檢查網路連線'}`);
+        isSubmittingReport = false;
+        document.getElementById('previewCardModal').classList.add('hidden');
+        renderPendingDraftBanner();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (err && err.isNetworkError === false) {
+          showToast(`❌ ${err.message || '送出失敗，已保留本機暫存'}`);
+          alert(`❌ 送出失敗：${err.message || '伺服器回傳錯誤'}\n\n您的回報已保留於本機暫存，可稍後點擊頂部橫幅重新送出。`);
+        } else {
+          alert(OFFLINE_SAVED_ALERT_MSG);
+        }
       } finally {
+        isSubmittingReport = false;
         btnConfirm.disabled = false;
         btnBack.disabled = false;
+        btnConfirm.classList.remove('opacity-75');
+        btnLabel.textContent = '✅ 確認無誤並送出';
+      }
+    }
+
+    async function resendPendingDraft() {
+      if (isSubmittingReport) return;
+      const draftPayload = loadPendingReportDraft();
+      if (!draftPayload) {
+        renderPendingDraftBanner();
+        showToast('目前沒有待重送的暫存回報');
+        return;
+      }
+      if (!gasUrl) {
+        gasUrl = DEFAULT_GAS_URL;
+      }
+
+      isSubmittingReport = true;
+      const btnResend = document.getElementById('btnResendDraft');
+      const btnDiscard = document.getElementById('btnDiscardDraft');
+      const btnLabel = document.getElementById('btnResendDraftLabel');
+      btnResend.disabled = true;
+      btnDiscard.disabled = true;
+      btnResend.classList.add('opacity-75');
+      btnLabel.textContent = '傳送中...';
+
+      try {
+        const json = await submitWorkerReportWithRetry(draftPayload, {
+          onRetry: (attempt, maxRetries) => {
+            btnLabel.textContent = `訊號不穩，自動重試中 (${attempt}/${maxRetries})...`;
+          }
+        });
+        isSubmittingReport = false;
+        handleSubmitSuccess(draftPayload, json);
+      } catch (err) {
+        console.error(err);
+        isSubmittingReport = false;
+        if (err && err.isNetworkError === false) {
+          showToast(`❌ ${err.message || '重送失敗，已保留本機暫存'}`);
+          alert(`❌ 重新送出失敗：${err.message || '伺服器回傳錯誤'}\n\n您的暫存回報仍完整保留於手機中。`);
+        } else {
+          alert(OFFLINE_SAVED_ALERT_MSG);
+        }
+      } finally {
+        isSubmittingReport = false;
+        btnResend.disabled = false;
+        btnDiscard.disabled = false;
+        btnResend.classList.remove('opacity-75');
+        renderPendingDraftBanner();
       }
     }
 
@@ -1657,6 +1879,7 @@
       availableSites = loadCachedSiteStructures();
       blocks = [createEmptyBlock(localStorage.getItem('worker_report_last_site') || '')];
       renderBlocks();
+      renderPendingDraftBanner();
 
       loadSitesFromCloud(false);
     })();

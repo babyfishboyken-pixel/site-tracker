@@ -240,6 +240,18 @@
           <span>📦 封存完工案場</span><span>→</span>
         </button>
       </div>
+
+      <!-- 已封存（已完工）案場摺疊清單 -->
+      <div class="pt-2.5 border-t border-slate-800 space-y-2">
+        <button type="button" onclick="toggleArchivedSitesSection()"
+          class="w-full py-2 px-3 rounded-xl bg-slate-950/90 hover:bg-slate-800/80 border border-slate-800 text-xs font-bold text-slate-300 flex items-center justify-between gap-2 transition">
+          <span class="truncate">📦 已封存（已完工）案場（共 <span id="archivedSitesCount" class="text-amber-300">0</span> 場）</span>
+          <span id="archivedSitesChevron" class="text-slate-400 shrink-0 transition-transform">▸</span>
+        </button>
+        <div id="archivedSitesListWrap" class="hidden max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
+          <!-- 動態渲染已封存案場與還原按鈕 -->
+        </div>
+      </div>
     </div>
   </div>
 
@@ -527,11 +539,11 @@
       <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h3 id="manageTasksTitle" class="text-base font-bold text-white truncate">🛠️ 工項管理</h3>
-          <p class="text-[11px] text-slate-400 mt-0.5">新增、改名會同步更新該案場所有棟別；刪除會還原為「補」欄保留表格結構</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">可調整順序（置頂／上移／下移）、新增、改名或刪除工項，並同步試算表所有棟別</p>
         </div>
         <button onclick="closeManageTasksModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0">✕</button>
       </div>
-      <div class="px-3 sm:px-4 pt-3 pb-1 border-b border-slate-800/70">
+      <div class="px-3 sm:px-4 pt-3 pb-2 border-b border-slate-800/70">
         <button type="button" onclick="openAddTaskModal()"
           class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] transition text-xs sm:text-sm font-extrabold text-white shadow-md flex items-center justify-center gap-1.5">
           <span>＋</span><span>新增施工工項</span>
@@ -539,6 +551,13 @@
       </div>
       <div id="manageTasksList" class="p-3 sm:p-4 overflow-y-auto space-y-2 flex-1">
         <!-- 動態生成目前案場所有工項列 -->
+      </div>
+      <div class="px-3 sm:px-4 py-3 border-t border-slate-800 bg-slate-900/95 flex items-center justify-between gap-2 rounded-b-2xl">
+        <span id="manageTasksOrderHint" class="text-[11px] text-slate-400 truncate">使用 📌／⬆️／⬇️ 調整順序後點擊儲存</span>
+        <button type="button" id="btnSaveTaskOrder" onclick="saveTaskOrder()"
+          class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.98] transition text-xs font-extrabold text-white shadow shrink-0 flex items-center gap-1.5">
+          <span>💾</span><span id="btnSaveTaskOrderLabel">儲存工項排序</span>
+        </button>
       </div>
     </div>
   </div>
@@ -752,6 +771,15 @@
     }
 
     let sites = applyRecentSiteOrder(JSON.parse(localStorage.getItem('facade_sites_v2') || 'null') || INITIAL_SITES);
+    let archivedSites = (function () {
+      try {
+        const raw = JSON.parse(localStorage.getItem('facade_archived_sites_v1') || '[]');
+        return Array.isArray(raw) ? raw : [];
+      } catch (e) {
+        return [];
+      }
+    })();
+    let archivedSectionExpanded = false;
     let activeSiteIdx = 0;
     let viewMode = 'single'; // 'single' | 'overview'
     let selectedTask = '銅門施打';
@@ -800,6 +828,11 @@
         const res = await fetch(`${gasUrl}?action=getAll`);
         const json = await res.json();
         if (json.status === 'ok' && Array.isArray(json.sites) && json.sites.length > 0) {
+          if (Array.isArray(json.archivedSites)) {
+            archivedSites = [...new Set(json.archivedSites.map(n => String(n || '').trim()).filter(Boolean))];
+            localStorage.setItem('facade_archived_sites_v1', JSON.stringify(archivedSites));
+            renderArchivedSitesSection();
+          }
           const validSites = json.sites.filter(s => s && s.name && s.name !== '工班回報待審核' && !s.name.startsWith('[已完工]'));
           if (validSites.length > 0) {
             const prevName = sites[activeSiteIdx]?.name;
@@ -1186,6 +1219,9 @@
       const siteName = site.name;
       if (!site.tasks.includes(name)) {
         site.tasks.push(name);
+        if (!manageTasksOrderDraft.includes(name)) {
+          manageTasksOrderDraft.push(name);
+        }
         saveLocal();
         renderAll();
         if (!document.getElementById('manageTasksModal').classList.contains('hidden')) {
@@ -1214,16 +1250,94 @@
       }
     }
 
-    // 系統管理與獨立案場管理（新增／改名／封存）
+    // 系統管理與獨立案場管理（新增／改名／封存／還原已封存）
     function openSiteManageModal() {
       const site = sites[activeSiteIdx];
       const lbl = document.getElementById('siteManageCurrentName');
       if (lbl) lbl.textContent = site?.name || '無案場';
+      renderArchivedSitesSection();
       document.getElementById('siteManageModal').classList.remove('hidden');
     }
 
     function closeSiteManageModal() {
       document.getElementById('siteManageModal').classList.add('hidden');
+    }
+
+    function toggleArchivedSitesSection() {
+      archivedSectionExpanded = !archivedSectionExpanded;
+      renderArchivedSitesSection();
+    }
+
+    function renderArchivedSitesSection() {
+      const countEl = document.getElementById('archivedSitesCount');
+      const chevEl = document.getElementById('archivedSitesChevron');
+      const wrapEl = document.getElementById('archivedSitesListWrap');
+      if (!countEl || !chevEl || !wrapEl) return;
+
+      countEl.textContent = String(archivedSites.length);
+      chevEl.textContent = archivedSectionExpanded ? '▾' : '▸';
+      wrapEl.classList.toggle('hidden', !archivedSectionExpanded);
+
+      if (!archivedSectionExpanded) return;
+
+      if (archivedSites.length === 0) {
+        wrapEl.innerHTML = `<div class="rounded-xl bg-slate-950/70 border border-slate-800/80 px-3 py-3 text-center text-[11px] text-slate-500">目前沒有已封存（已完工）案場</div>`;
+        return;
+      }
+
+      wrapEl.innerHTML = archivedSites.map((name, idx) => `
+        <div class="rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-2 flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-slate-200 truncate">${escapeHtml(name)}</span>
+          <button type="button" id="btnUnarchiveSite_${idx}" onclick="confirmUnarchiveSite(${idx})"
+            class="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-400/40 text-[11px] font-extrabold text-emerald-300 shrink-0 transition">
+            ♻️ 還原至看板
+          </button>
+        </div>
+      `).join('');
+    }
+
+    async function confirmUnarchiveSite(idx) {
+      const siteName = archivedSites[idx];
+      if (!siteName) return;
+      if (!confirm(`確定要將已封存案場「${siteName}」還原顯示至主看板嗎？`)) return;
+
+      const btn = document.getElementById(`btnUnarchiveSite_${idx}`);
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '還原中...';
+      }
+
+      try {
+        if (gasUrl) {
+          const res = await postGasJsonWithRetry(
+            { action: 'unarchiveSite', siteName },
+            { timeoutMs: 10000, maxRetries: 1, retryDelayMs: 1000 }
+          );
+          if (!res.networkOk) {
+            throw new Error('連線逾時或網路不穩，還原案場失敗');
+          }
+          if (res.data && res.data.status !== 'ok') {
+            throw new Error(res.data.message || '試算表還原案場失敗');
+          }
+        }
+
+        archivedSites = archivedSites.filter(n => n !== siteName);
+        localStorage.setItem('facade_archived_sites_v1', JSON.stringify(archivedSites));
+        closeSiteManageModal();
+
+        if (gasUrl) {
+          await syncFromCloud();
+        }
+        promoteSiteToFront(siteName, { switchToFront: true, render: true });
+        showToast(`♻️ 已還原案場「${siteName}」並切換檢視`);
+      } catch (err) {
+        console.error(err);
+        showToast(`❌ ${err.message || '還原案場失敗'}`);
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '♻️ 還原至看板';
+        }
+      }
     }
 
     function openMenuModal() {
@@ -1373,6 +1487,10 @@
         }
 
         sites = sites.filter(s => s.name !== siteName);
+        if (!archivedSites.includes(siteName)) {
+          archivedSites.unshift(siteName);
+          localStorage.setItem('facade_archived_sites_v1', JSON.stringify(archivedSites));
+        }
         saveRecentSiteOrder(getRecentSiteOrder().filter(n => n !== siteName));
         activeSiteIdx = 0;
         if (sites[0] && !sites[0].tasks.includes(selectedTask)) {
@@ -1395,10 +1513,13 @@
     }
 
     // ==========================================
-    // 工項管理（改名／刪除，同步寫回試算表）
+    // 工項管理（排序調整／新增／改名／刪除，同步寫回試算表）
     // ==========================================
     let renameTaskContext = null; // { siteName, oldTaskName }
     let deleteTaskContext = null; // { siteName, taskName, progressCount }
+    let manageTasksOrderDraft = [];
+    let manageTasksOrderDirty = false;
+    let isSavingTaskOrder = false;
 
     function calcTaskProgressCount(site, taskName) {
       let count = 0;
@@ -1416,51 +1537,171 @@
     function openManageTasksModal() {
       const site = sites[activeSiteIdx];
       if (!site) return;
+      manageTasksOrderDraft = Array.isArray(site.tasks) ? [...site.tasks] : [];
+      manageTasksOrderDirty = false;
+      isSavingTaskOrder = false;
       document.getElementById('manageTasksTitle').textContent = `🛠️ 工項管理 — ${site.name}`;
       renderManageTasksList();
       document.getElementById('manageTasksModal').classList.remove('hidden');
     }
 
     function closeManageTasksModal() {
+      if (isSavingTaskOrder) return;
       document.getElementById('manageTasksModal').classList.add('hidden');
+    }
+
+    function moveManageTaskToTop(idx) {
+      if (isSavingTaskOrder || idx <= 0 || idx >= manageTasksOrderDraft.length) return;
+      const [item] = manageTasksOrderDraft.splice(idx, 1);
+      manageTasksOrderDraft.unshift(item);
+      manageTasksOrderDirty = true;
+      renderManageTasksList();
+    }
+
+    function moveManageTask(idx, delta) {
+      if (isSavingTaskOrder) return;
+      const target = idx + delta;
+      if (idx < 0 || idx >= manageTasksOrderDraft.length || target < 0 || target >= manageTasksOrderDraft.length) return;
+      const tmp = manageTasksOrderDraft[idx];
+      manageTasksOrderDraft[idx] = manageTasksOrderDraft[target];
+      manageTasksOrderDraft[target] = tmp;
+      manageTasksOrderDirty = true;
+      renderManageTasksList();
+    }
+
+    function updateManageTasksSaveFooter() {
+      const hintEl = document.getElementById('manageTasksOrderHint');
+      const btn = document.getElementById('btnSaveTaskOrder');
+      const lbl = document.getElementById('btnSaveTaskOrderLabel');
+      if (!hintEl || !btn || !lbl) return;
+
+      if (isSavingTaskOrder) {
+        btn.disabled = true;
+        btn.classList.add('opacity-70');
+        lbl.textContent = '儲存排序中...';
+        hintEl.className = 'text-[11px] text-sky-300 font-semibold truncate';
+        hintEl.textContent = '正在同步寫回試算表所有棟別...';
+        return;
+      }
+
+      btn.disabled = manageTasksOrderDraft.length === 0;
+      btn.classList.remove('opacity-70');
+      lbl.textContent = '儲存工項排序';
+
+      if (manageTasksOrderDirty) {
+        hintEl.className = 'text-[11px] text-amber-300 font-bold truncate';
+        hintEl.textContent = '⚠️ 已調整順序，請點擊右側儲存';
+        btn.className = 'px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] transition text-xs font-extrabold text-white shadow-md shadow-emerald-950/50 shrink-0 flex items-center gap-1.5';
+      } else {
+        hintEl.className = 'text-[11px] text-slate-400 truncate';
+        hintEl.textContent = '使用 📌／⬆️／⬇️ 調整順序後點擊儲存';
+        btn.className = 'px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.98] transition text-xs font-extrabold text-white shadow shrink-0 flex items-center gap-1.5';
+      }
     }
 
     function renderManageTasksList() {
       const site = sites[activeSiteIdx];
       const container = document.getElementById('manageTasksList');
-      if (!site || !Array.isArray(site.tasks) || site.tasks.length === 0) {
+      if (!site || !Array.isArray(manageTasksOrderDraft) || manageTasksOrderDraft.length === 0) {
         container.innerHTML = `<div class="py-8 text-center text-xs text-slate-400">目前案場尚未建立任何工項</div>`;
+        updateManageTasksSaveFooter();
         return;
       }
 
-      container.innerHTML = site.tasks.map((taskName, tIdx) => {
+      const len = manageTasksOrderDraft.length;
+      container.innerHTML = manageTasksOrderDraft.map((taskName, tIdx) => {
         const cnt = calcTaskProgressCount(site, taskName);
+        const isFirst = tIdx === 0;
+        const isLast = tIdx === len - 1;
         return `
-          <div class="rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-2.5 flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <div class="text-xs font-bold text-white truncate">${tIdx + 1}. ${escapeHtml(taskName)}</div>
-              <div class="text-[11px] mt-0.5 ${cnt > 0 ? 'text-emerald-400 font-semibold' : 'text-slate-500'}">
-                ${cnt > 0 ? `已有進度：${cnt} 層` : '尚無進度紀錄'}
+          <div class="rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-white truncate">${tIdx + 1}. ${escapeHtml(taskName)}</div>
+                <div class="text-[11px] mt-0.5 ${cnt > 0 ? 'text-emerald-400 font-semibold' : 'text-slate-500'}">
+                  ${cnt > 0 ? `已有進度：${cnt} 層` : '尚無進度紀錄'}
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="openRenameTaskModal(${tIdx})" ${isSavingTaskOrder ? 'disabled' : ''}
+                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300">
+                  改名
+                </button>
+                <button type="button" onclick="openDeleteTaskModal(${tIdx})" ${isSavingTaskOrder ? 'disabled' : ''}
+                  class="px-2.5 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-xs font-bold text-red-300">
+                  刪除
+                </button>
               </div>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" onclick="openRenameTaskModal(${tIdx})"
-                class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300">
-                改名
+            <div class="flex items-center gap-1.5 pt-1 border-t border-slate-800/70">
+              <button type="button" onclick="moveManageTaskToTop(${tIdx})" ${isFirst || isSavingTaskOrder ? 'disabled' : ''} title="置頂"
+                class="px-2 py-1 rounded-lg border text-[11px] font-bold transition ${isFirst ? 'bg-slate-900 border-slate-800 text-slate-600 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-amber-300'}">
+                📌 置頂
               </button>
-              <button type="button" onclick="openDeleteTaskModal(${tIdx})"
-                class="px-2.5 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-xs font-bold text-red-300">
-                刪除
+              <button type="button" onclick="moveManageTask(${tIdx}, -1)" ${isFirst || isSavingTaskOrder ? 'disabled' : ''} title="上移"
+                class="px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${isFirst ? 'bg-slate-900 border-slate-800 text-slate-600 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'}">
+                ⬆️
+              </button>
+              <button type="button" onclick="moveManageTask(${tIdx}, 1)" ${isLast || isSavingTaskOrder ? 'disabled' : ''} title="下移"
+                class="px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${isLast ? 'bg-slate-900 border-slate-800 text-slate-600 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'}">
+                ⬇️
               </button>
             </div>
           </div>
         `;
       }).join('');
+      updateManageTasksSaveFooter();
+    }
+
+    async function saveTaskOrder() {
+      if (isSavingTaskOrder) return;
+      const site = sites[activeSiteIdx];
+      if (!site || manageTasksOrderDraft.length === 0) return;
+      const siteName = site.name;
+      const orderedTasks = [...manageTasksOrderDraft];
+
+      isSavingTaskOrder = true;
+      renderManageTasksList();
+
+      try {
+        if (gasUrl) {
+          const res = await postGasJsonWithRetry(
+            { action: 'reorderTasks', siteName, orderedTasks },
+            { timeoutMs: 12000, maxRetries: 1, retryDelayMs: 1000 }
+          );
+          if (!res.networkOk) {
+            throw new Error('連線逾時或網路不穩，儲存工項排序失敗');
+          }
+          if (res.data && res.data.status !== 'ok') {
+            throw new Error(res.data.message || '試算表工項排序寫回失敗');
+          }
+        }
+
+        site.tasks = [...orderedTasks];
+        manageTasksOrderDirty = false;
+        saveLocal();
+        renderAll();
+
+        if (gasUrl) {
+          await syncFromCloud();
+        }
+        const refreshedSite = sites[activeSiteIdx];
+        if (refreshedSite && refreshedSite.name === siteName && Array.isArray(refreshedSite.tasks)) {
+          manageTasksOrderDraft = [...refreshedSite.tasks];
+        }
+        showToast('✅ 已儲存工項排序並同步試算表');
+      } catch (err) {
+        console.error(err);
+        showToast(`❌ ${err.message || '儲存工項排序失敗'}`);
+      } finally {
+        isSavingTaskOrder = false;
+        renderManageTasksList();
+      }
     }
 
     function openRenameTaskModal(taskIdx) {
       const site = sites[activeSiteIdx];
-      const oldTaskName = site?.tasks?.[taskIdx];
+      const oldTaskName = manageTasksOrderDraft[taskIdx] ?? site?.tasks?.[taskIdx];
       if (!site || !oldTaskName) return;
       renameTaskContext = { siteName: site.name, oldTaskName };
       document.getElementById('renameTaskOldLabel').textContent = oldTaskName;
@@ -1521,6 +1762,8 @@
         // 同步更名該案場所有棟別的該工項並完整保留既有進度
         const idx = site.tasks.indexOf(oldTaskName);
         if (idx >= 0) site.tasks[idx] = newTaskName;
+        const draftIdx = manageTasksOrderDraft.indexOf(oldTaskName);
+        if (draftIdx >= 0) manageTasksOrderDraft[draftIdx] = newTaskName;
 
         (site.buildings || []).forEach(b => {
           if (site.data?.[b]?.[oldTaskName]) {
@@ -1549,7 +1792,7 @@
 
     function openDeleteTaskModal(taskIdx) {
       const site = sites[activeSiteIdx];
-      const taskName = site?.tasks?.[taskIdx];
+      const taskName = manageTasksOrderDraft[taskIdx] ?? site?.tasks?.[taskIdx];
       if (!site || !taskName) return;
       const progressCount = calcTaskProgressCount(site, taskName);
       deleteTaskContext = { siteName: site.name, taskName, progressCount };
@@ -1624,6 +1867,7 @@
         }
 
         site.tasks = site.tasks.filter(t => t !== taskName);
+        manageTasksOrderDraft = manageTasksOrderDraft.filter(t => t !== taskName);
         (site.buildings || []).forEach(b => {
           if (site.data?.[b]?.[taskName]) {
             delete site.data[b][taskName];
