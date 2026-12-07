@@ -217,12 +217,13 @@
   <div id="addTaskModal" class="fixed inset-0 z-[55] hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 w-full max-w-sm rounded-2xl p-5 shadow-2xl">
       <h3 class="text-base font-bold text-white mb-2">＋ 新增施工項目</h3>
-      <p class="text-xs text-slate-400 mb-3">將同步新增至目前工地分頁的所有棟別（優先取代「補」欄位）。</p>
+      <p class="text-xs text-slate-400 mb-3">將同步在目前工地分頁的所有棟別自動插入新工項列（保留原有格式與「補」預留列）。</p>
       <input type="text" id="newTaskNameInput" placeholder="輸入工項名稱（如：玄關大理石門檻）"
+        onkeydown="if (event.key === 'Enter') { event.preventDefault(); confirmAddTask(); }"
         class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white mb-4" />
       <div class="flex justify-end gap-2">
-        <button onclick="document.getElementById('addTaskModal').classList.add('hidden')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300">取消</button>
-        <button onclick="confirmAddTask()" class="px-4 py-1.5 rounded-lg bg-emerald-600 text-xs font-bold text-white">確認新增</button>
+        <button id="btnCancelAddTask" onclick="document.getElementById('addTaskModal').classList.add('hidden')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300">取消</button>
+        <button id="btnConfirmAddTask" onclick="confirmAddTask()" class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">確認新增</button>
       </div>
     </div>
   </div>
@@ -1549,7 +1550,27 @@
       closeCloudModal();
     }
 
-    // 新增工項
+    // 將新工項同步寫入前端案場資料的全棟別（確保每棟皆即時包含此工項）
+    function syncNewTaskToSiteAllBuildings(siteObj, taskName) {
+      const cleanName = String(taskName || '').trim();
+      if (!siteObj || !cleanName || cleanName === '補') return;
+      siteObj.tasks = Array.isArray(siteObj.tasks) ? siteObj.tasks : [];
+      if (!siteObj.tasks.includes(cleanName)) {
+        siteObj.tasks.push(cleanName);
+      }
+      siteObj.data = siteObj.data || {};
+      (siteObj.buildings || []).forEach(bldg => {
+        siteObj.data[bldg] = siteObj.data[bldg] || {};
+        if (!siteObj.data[bldg][cleanName]) {
+          siteObj.data[bldg][cleanName] = {};
+        }
+      });
+      if (sites[activeSiteIdx]?.name === siteObj.name && Array.isArray(manageTasksOrderDraft) && !manageTasksOrderDraft.includes(cleanName)) {
+        manageTasksOrderDraft.push(cleanName);
+      }
+    }
+
+    // 新增工項（全棟別同步插入並更新前端快取）
     function openAddTaskModal() {
       if (isReadonlyMode) return;
       document.getElementById('newTaskNameInput').value = '';
@@ -1558,39 +1579,57 @@
     }
     async function confirmAddTask() {
       const name = document.getElementById('newTaskNameInput').value.trim();
-      if (!name) return;
+      if (!name) {
+        showToast('⚠️ 請輸入施工工項名稱');
+        return;
+      }
+      if (name === '補') {
+        showToast('⚠️ 工項名稱不可為系統保留字「補」');
+        return;
+      }
       const site = sites[activeSiteIdx];
+      if (!site) return;
       const siteName = site.name;
-      if (!site.tasks.includes(name)) {
-        site.tasks.push(name);
-        if (!manageTasksOrderDraft.includes(name)) {
-          manageTasksOrderDraft.push(name);
+      if (Array.isArray(site.tasks) && site.tasks.includes(name)) {
+        showToast(`⚠️ 工項「${name}」已存在於此案場`);
+        return;
+      }
+
+      const btn = document.getElementById('btnConfirmAddTask');
+      const btnCancel = document.getElementById('btnCancelAddTask');
+      if (btn) { btn.disabled = true; btn.textContent = '新增中...'; }
+      if (btnCancel) btnCancel.disabled = true;
+
+      try {
+        if (gasUrl) {
+          const res = await postGasJsonWithRetry(
+            { action: 'addTask', siteName, taskName: name },
+            { timeoutMs: 10000, maxRetries: 1, retryDelayMs: 1000 }
+          );
+          if (!res.networkOk) {
+            throw new Error('連線逾時或網路不穩，新增工項失敗');
+          }
+          if (res.data && res.data.status && res.data.status !== 'ok') {
+            throw new Error(res.data.message || '試算表新增工項失敗');
+          }
         }
+
+        syncNewTaskToSiteAllBuildings(site, name);
         saveLocal();
         renderAll();
         if (!document.getElementById('manageTasksModal').classList.contains('hidden')) {
           renderManageTasksList();
         }
-      }
-      document.getElementById('addTaskModal').classList.add('hidden');
-      showToast(`✅ 已新增工項：${name}`);
-
-      let syncOk = true;
-      if (gasUrl) {
-        try {
-          await fetch(gasUrl, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'addTask', siteName, taskName: name })
-          });
-        } catch (err) {
-          syncOk = false;
-          updateSyncUI('error', '新增工項寫回雲端失敗，已暫存於手機');
-        }
-      }
-      if (syncOk) {
+        document.getElementById('addTaskModal').classList.add('hidden');
         promoteSiteToFront(siteName);
+        showToast(`✅ 已在「${siteName}」全棟別新增工項：${name}`);
+      } catch (err) {
+        console.error(err);
+        updateSyncUI('error', '新增工項寫回雲端失敗');
+        showToast(`❌ ${err.message || '新增工項失敗'}`);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '確認新增'; }
+        if (btnCancel) btnCancel.disabled = false;
       }
     }
 
@@ -3801,7 +3840,7 @@
                 }">
                   <input type="radio" name="unmatched_mode_${idx}" value="addNew" ${item.resolutionMode === 'addNew' ? 'checked' : ''}
                     onchange="updateUnmatchedField(${idx}, 'resolutionMode', 'addNew')" class="accent-emerald-400" />
-                  <span>新增為新工項（取代「補」欄）</span>
+                  <span>新增為全棟別新工項</span>
                 </label>
               </div>
 
@@ -3817,7 +3856,7 @@
 
               ${item.resolutionMode === 'addNew' ? `
                 <div class="text-xs">
-                  <label class="block text-[10px] text-emerald-300 mb-0.5">新增工項名稱（寫入時自動呼叫 addTask 取代「補」欄）</label>
+                  <label class="block text-[10px] text-emerald-300 mb-0.5">新增工項名稱（寫入時自動於該案場全棟別新增工項）</label>
                   <input type="text" value="${escapeHtml(item.newTaskName)}"
                     oninput="updateUnmatchedField(${idx}, 'newTaskName', this.value.trim())"
                     placeholder="請輸入新工項名稱"
@@ -3958,15 +3997,15 @@
       let lastWrittenTask = '';
 
       try {
-        // 先新增需要建立的新工項（取代試算表「補」欄）
+        // 先在該案場全棟別新增需要建立的新工項
         for (let t = 0; t < tasksToCreate.length; t++) {
           const { siteName, taskName } = tasksToCreate[t];
           btnLabel.textContent = `新增工項 ${t + 1}/${tasksToCreate.length}...`;
-          const sIdx = sites.findIndex(s => s.name === siteName);
-          if (sIdx >= 0 && !sites[sIdx].tasks.includes(taskName)) {
-            sites[sIdx].tasks.push(taskName);
-          }
           await addTaskToCloud(siteName, taskName);
+          const sIdx = sites.findIndex(s => s.name === siteName);
+          if (sIdx >= 0) {
+            syncNewTaskToSiteAllBuildings(sites[sIdx], taskName);
+          }
           await new Promise(r => setTimeout(r, 260));
         }
 
@@ -4169,7 +4208,7 @@
               key,
               siteName: r.siteName,
               rawTask: r.task,
-              autoAdd: true,   // 預設勾選：➕ 自動新增此工項（取代「補」欄）並寫入總表
+              autoAdd: true,   // 預設勾選：➕ 自動在該案場全棟別新增此工項並寫入總表
               mappedTask: ''   // 若選了既有工項則對應寫入；若 autoAdd=false 且 mappedTask='' 則略過
             };
           }
@@ -4474,7 +4513,7 @@
                   <input type="checkbox" ${cfg.autoAdd ? 'checked' : ''}
                     onchange="togglePendingNewTaskAutoAdd(${gIdx}, ${cfgIdx}, this.checked)"
                     class="w-4 h-4 accent-emerald-500 rounded shrink-0" />
-                  <span>➕ 自動新增此工項（取代「補」欄）並寫入總表</span>
+                  <span>➕ 自動在該案場全棟別新增此工項並寫入總表</span>
                 </label>
 
                 <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 pt-0.5">
@@ -4758,13 +4797,24 @@
             );
             return;
           }
+          if (addRes.data && addRes.data.status && addRes.data.status !== 'ok') {
+            updateSyncUI('error', '試算表新增工項失敗，待審核單已保留');
+            pendingIsProcessing = false;
+            renderPendingReportsList();
+            showAlertNoticeModal(
+              '⚠️ 新增工項失敗，待審核單已保留',
+              `試算表新增工項「${taskName}」失敗：${addRes.data.message || '請確認後端版本'}。待審核單已保留。`
+            );
+            return;
+          }
 
-          // 新增成功後立即更新前端快取並同步刷新卡片預覽圖卡
+          // 新增成功後立即同步將該工項寫入前端該案場全棟別，再接續寫入各樓層狀態與日期
           const sIdx = sites.findIndex(s => s.name === siteName);
-          if (sIdx >= 0 && !sites[sIdx].tasks.includes(taskName)) {
-            sites[sIdx].tasks.push(taskName);
+          if (sIdx >= 0) {
+            syncNewTaskToSiteAllBuildings(sites[sIdx], taskName);
           }
           saveLocal();
+          renderAll();
           syncGroupNewTaskConfigs(group);
           group.cardDataUrl = buildGroupPreviewCardDataUrl(group);
           const cardImgEl = document.getElementById(`pendingCardImg_${gIdx}`);
