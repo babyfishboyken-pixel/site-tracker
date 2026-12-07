@@ -34,6 +34,12 @@
       to { transform: rotate(360deg); }
     }
     .spin-loader { animation: spinSlow 1s linear infinite; }
+    .vertical-task-text {
+      writing-mode: vertical-rl;
+      text-orientation: upright;
+      letter-spacing: 0.05em;
+      line-height: 1.15;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col pb-24">
@@ -46,7 +52,10 @@
           <span class="text-base">🏗️</span>
         </div>
         <div class="truncate">
-          <h1 class="text-sm sm:text-base font-bold tracking-wide text-white truncate">工地立面進度看板</h1>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <h1 class="text-sm sm:text-base font-bold tracking-wide text-white truncate">工地立面進度看板</h1>
+            <span id="readonlyModeBadge" class="hidden px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/60 text-amber-300 text-[10px] sm:text-[11px] font-extrabold whitespace-nowrap shrink-0">🔒 唯讀檢視模式</span>
+          </div>
           <div id="syncStatusBar" class="flex items-center gap-1.5 text-[11px] text-slate-400">
             <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
             <span id="syncText" class="truncate">本機離線模式（點擊右側設定雲端同步）</span>
@@ -63,7 +72,7 @@
           class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white flex items-center gap-1 shadow">
           <span>☁️</span><span>雲端同步</span>
         </button>
-        <button onclick="openMenuModal()"
+        <button onclick="openMenuModal()" id="btnMenuModal"
           class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200">
           ⚙️
         </button>
@@ -71,7 +80,7 @@
     </div>
 
     <!-- 第 1 層：精簡膠囊快捷工具列（案場管理 / 待審核回報 / 上傳進度截圖） -->
-    <div class="max-w-6xl mx-auto mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+    <div id="topActionToolbar" class="max-w-6xl mx-auto mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
       <button onclick="openSiteManageModal()" id="btnSiteManage"
         class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-emerald-300 border border-emerald-500/40 flex items-center justify-center gap-1 whitespace-nowrap">
         <span class="leading-none">🏗️</span>
@@ -102,8 +111,8 @@
   <!-- 控制面板（視角、圖例與單一工項篩選） -->
   <section class="bg-slate-900/70 border-b border-slate-800/80 px-3 py-2.5">
     <div class="max-w-6xl mx-auto flex flex-col gap-2">
-      <!-- 視角切換 -->
-      <div class="flex items-center justify-between gap-2">
+      <!-- 視角切換與熱力圖對照矩陣開關 -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="inline-flex rounded-lg bg-slate-800 p-0.5 border border-slate-700">
           <button onclick="setViewMode('single')" id="modeSingleBtn"
             class="px-3 py-1 rounded-md text-xs font-bold bg-emerald-500 text-slate-950 transition">
@@ -111,9 +120,14 @@
           </button>
           <button onclick="setViewMode('overview')" id="modeOverviewBtn"
             class="px-3 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white transition">
-            🏢 全工項總覽熱力圖
+            ▦ 全工項總覽熱力圖
           </button>
         </div>
+
+        <button type="button" id="btnToggleMatrixMode" onclick="toggleOverviewMatrixMode()"
+          class="hidden px-2.5 py-1 rounded-lg text-xs font-bold border border-sky-400/50 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 transition flex items-center gap-1">
+          <span>📐</span><span id="matrixModeToggleLabel">工項對照矩陣</span>
+        </button>
       </div>
 
       <!-- 狀態圖例（緊接視角切換下方） -->
@@ -227,6 +241,10 @@
       </div>
 
       <div class="space-y-2">
+        <button onclick="openShareProgressModal()"
+          class="w-full py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-[0.98] transition text-left text-xs font-extrabold text-white shadow-md flex items-center justify-between">
+          <span>📤 分享進度（矩陣圖卡 ／ 唯讀連結）</span><span>→</span>
+        </button>
         <button onclick="openCreateSiteModal()"
           class="w-full py-2.5 px-3 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/40 text-left text-xs font-bold text-emerald-300 flex items-center justify-between">
           <span>＋ 新增工地案場（自訂棟數／樓層／工項）</span><span>→</span>
@@ -250,6 +268,57 @@
         </button>
         <div id="archivedSitesListWrap" class="hidden max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
           <!-- 動態渲染已封存案場與還原按鈕 -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 統一分享案場進度 Modal（矩陣圖卡 ＋ 唯讀看板連結） -->
+  <div id="shareProgressModal" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-sky-500/40 w-full max-w-2xl rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col shadow-2xl">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h3 id="shareProgressModalTitle" class="text-base font-extrabold text-white truncate">📤 分享案場進度</h3>
+          <p class="text-[11px] text-slate-400 mt-0.5">匯出含完整直排工項名稱的立面進度矩陣圖卡，或複製唯讀進度看板連結</p>
+        </div>
+        <button onclick="closeShareProgressModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0">✕</button>
+      </div>
+
+      <div class="p-4 overflow-y-auto space-y-4 flex-1">
+        <!-- 功能 A：立面進度矩陣圖卡 -->
+        <div class="rounded-2xl bg-slate-950/90 border border-slate-800 p-3.5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-xs sm:text-sm font-extrabold text-sky-300">📊 立面進度矩陣圖卡（含完整工項名稱）</h4>
+            <span id="shareMatrixCardMeta" class="text-[11px] text-slate-400 shrink-0"></span>
+          </div>
+          <div class="rounded-xl bg-[#0b1120] border border-slate-800 p-2 max-h-[42vh] overflow-auto">
+            <img id="shareMatrixCardImg" src="" alt="立面進度矩陣圖卡預覽" class="w-full h-auto rounded-lg shadow-lg" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button type="button" onclick="shareMatrixProgressCard()"
+              class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] transition text-xs sm:text-sm font-extrabold text-white shadow flex items-center justify-center gap-1.5">
+              <span>📲</span><span>傳送至 LINE / 分享圖片</span>
+            </button>
+            <button type="button" onclick="downloadMatrixProgressCard()"
+              class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 active:scale-[0.98] transition text-xs sm:text-sm font-bold text-slate-100 flex items-center justify-center gap-1.5">
+              <span>💾</span><span>下載圖卡 PNG</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 功能 B：唯讀進度看板連結 -->
+        <div class="rounded-2xl bg-slate-950/90 border border-slate-800 p-3.5 space-y-2.5">
+          <div>
+            <h4 class="text-xs sm:text-sm font-extrabold text-amber-300">🔒 唯讀進度看板連結</h4>
+            <p class="text-[11px] text-slate-400 mt-0.5">開啟後自動進入此案場之全工項總覽熱力圖，隱藏所有編輯與管理功能，僅供純檢視</p>
+          </div>
+          <input type="text" id="readonlyShareLinkInput" readonly
+            onclick="this.select()"
+            class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-amber-400" />
+          <button type="button" onclick="copyReadonlyShareLink()"
+            class="w-full py-2.5 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 active:scale-[0.98] transition text-xs sm:text-sm font-extrabold text-amber-200 flex items-center justify-center gap-1.5">
+            <span>🔗</span><span>一鍵複製唯讀進度看板連結</span>
+          </button>
         </div>
       </div>
     </div>
@@ -770,6 +839,15 @@
       }
     }
 
+    // 唯讀分享模式與網址參數解析（?site=案場名&readonly=1）
+    const urlParams = new URLSearchParams(window.location.search);
+    const isReadonlyMode = urlParams.get('readonly') === '1';
+    const requestedSiteName = (urlParams.get('site') || '').trim();
+    let hasAppliedInitialSiteParam = false;
+
+    // 供唯讀訪客手機無本機設定時唯讀拉取即時進度用（絕不覆蓋 localStorage['facade_gas_url']）
+    const DEFAULT_READONLY_GAS_URL = 'https://script.google.com/macros/s/AKfycbwDW-ZZNNl2BjDWyZn6wk-basrW1D1lafZLmrVNIP9TgDvCE-A0z_-rXHqaNGeutiaCMQ/exec';
+
     let sites = applyRecentSiteOrder(JSON.parse(localStorage.getItem('facade_sites_v2') || 'null') || INITIAL_SITES);
     let archivedSites = (function () {
       try {
@@ -781,11 +859,47 @@
     })();
     let archivedSectionExpanded = false;
     let activeSiteIdx = 0;
-    let viewMode = 'single'; // 'single' | 'overview'
+    let viewMode = isReadonlyMode ? 'overview' : 'single'; // 'single' | 'overview'
+    let overviewSubMode = 'bars'; // 'bars'（條狀熱力圖+點擊展開具名標籤） | 'matrix'（二維工項對照矩陣）
+    let expandedOverviewFloors = new Set(); // key: `${siteName}||${bldg}||${floor}`
     let selectedTask = '銅門施打';
     let quickTapMode = false; // false: 開啟抽屜 | true: 單點直接循環切換狀態
     let gasUrl = localStorage.getItem('facade_gas_url') || '';
     let activeFloorContext = null; // { bldg, floor }
+    let lastShareMatrixCanvas = null;
+    let lastShareMatrixFileName = '立面進度矩陣圖卡.png';
+    let lastShareMatrixTitle = '工地立面進度矩陣圖卡';
+
+    function getEffectiveGasUrl() {
+      return gasUrl || (isReadonlyMode ? DEFAULT_READONLY_GAS_URL : '');
+    }
+
+    function applyReadonlyModeUI() {
+      if (!isReadonlyMode) return;
+      const hideIds = ['btnCloudConfig', 'btnMenuModal', 'topActionToolbar', 'tapActionBar'];
+      hideIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+      const badge = document.getElementById('readonlyModeBadge');
+      if (badge) badge.classList.remove('hidden');
+      const syncTextEl = document.getElementById('syncText');
+      if (syncTextEl) syncTextEl.textContent = '唯讀檢視模式（正在載入即時進度...）';
+    }
+
+    function applyRequestedSiteIfPresent() {
+      if (!requestedSiteName || hasAppliedInitialSiteParam) return false;
+      const idx = sites.findIndex(s => s && s.name === requestedSiteName);
+      if (idx >= 0) {
+        activeSiteIdx = idx;
+        if (sites[activeSiteIdx]?.tasks && !sites[activeSiteIdx].tasks.includes(selectedTask)) {
+          selectedTask = sites[activeSiteIdx].tasks[0] || '銅門施打';
+        }
+        hasAppliedInitialSiteParam = true;
+        return true;
+      }
+      return false;
+    }
 
     function getTodayMD() {
       const d = new Date();
@@ -819,13 +933,14 @@
     // 雲端雙向同步 (Google Apps Script)
     // ==========================================
     async function syncFromCloud() {
-      if (!gasUrl) {
-        openCloudModal();
+      const targetUrl = getEffectiveGasUrl();
+      if (!targetUrl) {
+        if (!isReadonlyMode) openCloudModal();
         return;
       }
       updateSyncUI('syncing', '正在從 Google 試算表同步最新進度...');
       try {
-        const res = await fetch(`${gasUrl}?action=getAll`);
+        const res = await fetch(`${targetUrl}?action=getAll`);
         const json = await res.json();
         if (json.status === 'ok' && Array.isArray(json.sites) && json.sites.length > 0) {
           if (Array.isArray(json.archivedSites)) {
@@ -837,8 +952,10 @@
           if (validSites.length > 0) {
             const prevName = sites[activeSiteIdx]?.name;
             sites = applyRecentSiteOrder(validSites);
-            const foundIdx = sites.findIndex(s => s.name === prevName);
-            activeSiteIdx = foundIdx >= 0 ? foundIdx : 0;
+            if (!applyRequestedSiteIfPresent()) {
+              const foundIdx = sites.findIndex(s => s.name === prevName);
+              activeSiteIdx = foundIdx >= 0 ? foundIdx : 0;
+            }
             if (!sites[activeSiteIdx].tasks.includes(selectedTask)) {
               selectedTask = sites[activeSiteIdx].tasks[0] || '銅門施打';
             }
@@ -847,9 +964,13 @@
             if (activeSiteIdx === 0) scrollSiteTabsToFront();
             const now = new Date();
             const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-            updateSyncUI('connected', `已連線 Google 試算表（上次同步 ${timeStr}）`);
+            updateSyncUI('connected', isReadonlyMode
+              ? `唯讀檢視・已同步即時進度（${timeStr}）`
+              : `已連線 Google 試算表（上次同步 ${timeStr}）`);
             showToast('✅ 已同步最新雲端進度');
-            fetchPendingReports(true);
+            if (!isReadonlyMode) {
+              fetchPendingReports(true);
+            }
             return;
           }
         }
@@ -930,36 +1051,166 @@
     function renderTaskSelector() {
       const site = sites[activeSiteIdx];
       const bar = document.getElementById('taskSelectorBar');
+      const tapBar = document.getElementById('tapActionBar');
+      const matrixBtn = document.getElementById('btnToggleMatrixMode');
+      const matrixLbl = document.getElementById('matrixModeToggleLabel');
+
       if (viewMode === 'overview') {
         bar.classList.add('hidden');
-        document.getElementById('tapActionBar').classList.add('hidden');
+        tapBar.classList.add('hidden');
+        if (matrixBtn) {
+          matrixBtn.classList.remove('hidden');
+          if (overviewSubMode === 'matrix') {
+            matrixBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-extrabold border border-sky-300 bg-sky-500 text-slate-950 shadow transition flex items-center gap-1';
+            if (matrixLbl) matrixLbl.textContent = '返回條狀熱力圖';
+          } else {
+            matrixBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold border border-sky-400/50 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 transition flex items-center gap-1';
+            if (matrixLbl) matrixLbl.textContent = '工項對照矩陣';
+          }
+        }
         return;
       }
+
+      if (matrixBtn) matrixBtn.classList.add('hidden');
       bar.classList.remove('hidden');
-      document.getElementById('tapActionBar').classList.remove('hidden');
+      if (isReadonlyMode) {
+        tapBar.classList.add('hidden');
+      } else {
+        tapBar.classList.remove('hidden');
+      }
 
       bar.innerHTML = site.tasks.map(t => {
         const active = t === selectedTask;
         return `
-          <button onclick="selectTask('${t}')"
+          <button onclick="selectTask('${escapeHtml(t)}')"
             class="px-2.5 py-1 rounded-full text-xs whitespace-nowrap border transition ${
               active
                 ? 'bg-sky-500 border-sky-400 text-slate-950 font-bold shadow'
                 : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
             }">
-            ${t}
+            ${escapeHtml(t)}
           </button>
         `;
       }).join('');
     }
 
+    function toggleOverviewMatrixMode() {
+      overviewSubMode = overviewSubMode === 'matrix' ? 'bars' : 'matrix';
+      renderAll();
+    }
+
+    function toggleOverviewFloorExpand(bldg, floor) {
+      const site = sites[activeSiteIdx];
+      if (!site) return;
+      const key = `${site.name}||${bldg}||${floor}`;
+      if (expandedOverviewFloors.has(key)) {
+        expandedOverviewFloors.delete(key);
+      } else {
+        expandedOverviewFloors.add(key);
+      }
+      renderFacade();
+    }
+
+    function handleMatrixCellClick(bldg, floor, taskName) {
+      const site = sites[activeSiteIdx];
+      if (!site) return;
+      const rec = site.data?.[bldg]?.[taskName]?.[floor] || { status: 'none', date: '' };
+      const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
+      const statusTextMap = { done: '已完工', partial: '跳戶/部分', issue: '缺料/待修', none: '未施作' };
+      const stLabel = statusTextMap[rec.status] || '未施作';
+      if (isReadonlyMode) {
+        showToast(`🔒 ${bldg} ${floorLabel}｜${taskName}：${stLabel}${rec.date ? `（${rec.date}）` : ''}`);
+        return;
+      }
+      openFloorModal(bldg, floor);
+    }
+
     function renderFacade() {
       const site = sites[activeSiteIdx];
       const grid = document.getElementById('facadeGrid');
+      if (!site || !grid) return;
       const reversedFloors = [...site.floors].reverse(); // 由上往下：R -> 15 -> ... -> 1
 
+      // 二維對照矩陣模式採單欄滿版寬度，方便手機左右滑動對照
+      if (viewMode === 'overview' && overviewSubMode === 'matrix') {
+        grid.className = 'grid grid-cols-1 gap-4';
+      } else {
+        grid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4';
+      }
+
       grid.innerHTML = site.buildings.map(bldg => {
+        // 模式 C：全工項總覽 — 📐 二維工項對照矩陣
+        if (viewMode === 'overview' && overviewSubMode === 'matrix') {
+          const headerCells = site.tasks.map(t => `
+            <th class="border-b border-r border-slate-800 bg-slate-900/95 px-1 py-2 align-bottom text-center min-w-[30px]">
+              <div class="vertical-task-text mx-auto text-[11px] font-bold text-slate-200 max-h-[130px] whitespace-nowrap">${escapeHtml(t)}</div>
+            </th>
+          `).join('');
+
+          let bldgDone = 0, bldgTotal = 0;
+          const bodyRows = reversedFloors.map(floor => {
+            const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
+            let fDone = 0;
+            const cellsHtml = site.tasks.map(t => {
+              const rec = site.data?.[bldg]?.[t]?.[floor] || { status: 'none', date: '' };
+              const st = rec.status || 'none';
+              bldgTotal++;
+              if (st === 'done') { fDone++; bldgDone++; }
+              let blockCls = 'bg-slate-800 border border-slate-700/80';
+              let stLabel = '未施作';
+              if (st === 'done') { blockCls = 'bg-[#00FF00] shadow-sm'; stLabel = '已完工'; }
+              else if (st === 'partial') { blockCls = 'bg-[#FFD700]'; stLabel = '跳戶/部分'; }
+              else if (st === 'issue') { blockCls = 'bg-[#FF5252]'; stLabel = '缺料/待修'; }
+              const tip = `${bldg} ${floorLabel}｜${t}：${stLabel}${rec.date ? ' (' + rec.date + ')' : ''}`;
+              return `
+                <td class="border-b border-r border-slate-800/70 p-1 text-center">
+                  <button type="button" title="${escapeHtml(tip)}"
+                    onclick="handleMatrixCellClick('${escapeHtml(bldg)}', '${escapeHtml(floor)}', '${escapeHtml(t)}')"
+                    class="w-5 h-5 mx-auto block rounded-[4px] transition active:scale-90 ${blockCls}"></button>
+                </td>
+              `;
+            }).join('');
+
+            return `
+              <tr class="hover:bg-slate-800/40">
+                <td class="sticky left-0 z-10 bg-slate-900/95 border-b border-r border-slate-700 px-2 py-1.5 text-center whitespace-nowrap">
+                  <div class="font-mono font-bold text-xs text-white leading-tight">${escapeHtml(floorLabel)}</div>
+                  <div class="text-[10px] font-semibold ${fDone === site.tasks.length && site.tasks.length > 0 ? 'text-[#00FF00]' : 'text-slate-400'}">${fDone}/${site.tasks.length}</div>
+                </td>
+                ${cellsHtml}
+              </tr>
+            `;
+          }).join('');
+
+          const bldgPct = bldgTotal === 0 ? 0 : Math.round((bldgDone / bldgTotal) * 100);
+          return `
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex flex-col shadow-lg">
+              <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-800 gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="px-2.5 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-sm font-extrabold text-white shrink-0">${escapeHtml(bldg)}</span>
+                  <span class="text-xs text-sky-300 font-bold truncate">📐 工項對照矩陣（${bldgPct}%）</span>
+                </div>
+                <span class="text-[11px] text-slate-400 shrink-0">← 左右滑動對照 →</span>
+              </div>
+              <div class="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70">
+                <table class="border-collapse text-xs w-max min-w-full">
+                  <thead>
+                    <tr>
+                      <th class="sticky left-0 z-20 bg-slate-900 border-b border-r border-slate-700 px-2 py-2 text-[11px] font-bold text-slate-300 text-center min-w-[56px] align-bottom">樓層</th>
+                      ${headerCells}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${bodyRows}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        }
+
         const floorRowsHtml = reversedFloors.map(floor => {
+          const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
           if (viewMode === 'single') {
             const rec = site.data?.[bldg]?.[selectedTask]?.[floor] || { status: 'none', date: '' };
 
@@ -982,14 +1233,14 @@
             }
 
             return `
-              <button onclick="handleFloorClick('${bldg}', '${floor}')"
+              <button onclick="handleFloorClick('${escapeHtml(bldg)}', '${escapeHtml(floor)}')"
                 class="floor-card w-full px-3 py-2 rounded-lg border flex items-center justify-between text-xs ${cardStyle}">
-                <span class="w-10 text-left font-mono font-bold">${floor}${/^\d+$/.test(floor) ? 'F' : ''}</span>
-                <span class="truncate text-right ${badgeStyle}">${badgeText}</span>
+                <span class="w-10 text-left font-mono font-bold">${escapeHtml(floorLabel)}</span>
+                <span class="truncate text-right ${badgeStyle}">${escapeHtml(badgeText)}</span>
               </button>
             `;
           } else {
-            // 全工項總覽熱力圖
+            // 模式 B：全工項總覽條狀熱力圖（點擊展開／收合具名工項狀態膠囊）
             let fDone = 0, fIssue = 0;
             const miniBlocks = site.tasks.map(t => {
               const st = site.data?.[bldg]?.[t]?.[floor]?.status || 'none';
@@ -999,17 +1250,67 @@
               return '<span class="h-2 flex-1 rounded-[1px] bg-slate-700"></span>';
             }).join('');
 
-            return `
-              <button onclick="openFloorModal('${bldg}', '${floor}')"
-                class="floor-card w-full px-3 py-2 rounded-lg border border-slate-700/90 bg-slate-800/90 hover:bg-slate-800 flex flex-col gap-1.5">
-                <div class="w-full flex items-center justify-between text-xs">
-                  <span class="font-mono font-bold text-white">${floor}${/^\d+$/.test(floor) ? 'F' : ''}</span>
-                  <span class="text-[11px] font-semibold ${fDone === site.tasks.length ? 'text-[#00FF00]' : 'text-slate-300'}">
-                    ${fDone}/${site.tasks.length} 項 ${fIssue > 0 ? `<span class="text-[#FF5252]">(⚠️${fIssue})</span>` : ''}
+            const expandKey = `${site.name}||${bldg}||${floor}`;
+            const isExpanded = expandedOverviewFloors.has(expandKey);
+
+            let expandedDrawerHtml = '';
+            if (isExpanded) {
+              const pillsHtml = site.tasks.map(t => {
+                const rec = site.data?.[bldg]?.[t]?.[floor] || { status: 'none', date: '' };
+                const st = rec.status || 'none';
+                let pillCls = 'bg-slate-800 border-slate-700 text-slate-400 font-medium';
+                let detailSuffix = '';
+                if (st === 'done') {
+                  pillCls = 'bg-[#00FF00] border-emerald-300 text-slate-950 font-extrabold';
+                  detailSuffix = rec.date ? ` ${rec.date}` : '';
+                } else if (st === 'partial') {
+                  pillCls = 'bg-[#FFD700] border-amber-200 text-slate-950 font-extrabold';
+                  detailSuffix = rec.date ? ` ${rec.date}` : '';
+                } else if (st === 'issue') {
+                  pillCls = 'bg-[#FF5252] border-red-300 text-white font-bold';
+                  detailSuffix = rec.date ? ` ${rec.date}` : '';
+                }
+                return `
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] leading-tight ${pillCls}">
+                    <span>${escapeHtml(t)}</span>${detailSuffix ? `<span class="opacity-85 font-mono text-[10px]">${escapeHtml(detailSuffix)}</span>` : ''}
                   </span>
+                `;
+              }).join('');
+
+              expandedDrawerHtml = `
+                <div class="px-2.5 pb-2.5 pt-2 border-t border-slate-700/80 bg-slate-900/75 space-y-2">
+                  <div class="flex flex-wrap gap-1.5">
+                    ${pillsHtml}
+                  </div>
+                  ${!isReadonlyMode ? `
+                    <div class="flex justify-end pt-0.5">
+                      <button type="button" onclick="openFloorModal('${escapeHtml(bldg)}', '${escapeHtml(floor)}')"
+                        class="px-2.5 py-1 rounded-lg bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/40 text-[11px] font-bold text-sky-200">
+                        ✏️ 編輯此樓層進度
+                      </button>
+                    </div>
+                  ` : ''}
                 </div>
-                <div class="w-full flex items-center gap-[2px]">${miniBlocks}</div>
-              </button>
+              `;
+            }
+
+            return `
+              <div class="rounded-lg border ${isExpanded ? 'border-sky-500/60 shadow-md' : 'border-slate-700/90'} bg-slate-800/90 overflow-hidden transition">
+                <button type="button" onclick="toggleOverviewFloorExpand('${escapeHtml(bldg)}', '${escapeHtml(floor)}')"
+                  class="floor-card w-full px-3 py-2 hover:bg-slate-800 flex flex-col gap-1.5 text-left">
+                  <div class="w-full flex items-center justify-between text-xs">
+                    <span class="font-mono font-bold text-white flex items-center gap-1">
+                      <span>${escapeHtml(floorLabel)}</span>
+                      <span class="text-[10px] text-slate-400">${isExpanded ? '▾' : '▸'}</span>
+                    </span>
+                    <span class="text-[11px] font-semibold ${fDone === site.tasks.length && site.tasks.length > 0 ? 'text-[#00FF00]' : 'text-slate-300'}">
+                      ${fDone}/${site.tasks.length} 項 ${fIssue > 0 ? `<span class="text-[#FF5252]">(⚠️${fIssue})</span>` : ''}
+                    </span>
+                  </div>
+                  <div class="w-full flex items-center gap-[2px]">${miniBlocks}</div>
+                </button>
+                ${expandedDrawerHtml}
+              </div>
             `;
           }
         }).join('');
@@ -1018,8 +1319,8 @@
           <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 flex flex-col shadow-lg">
             <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-800">
               <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-sm font-extrabold text-white">${bldg}</span>
-                <span class="text-xs text-slate-400">${viewMode === 'single' ? selectedTask : '全工項進度'}</span>
+                <span class="px-2.5 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-sm font-extrabold text-white">${escapeHtml(bldg)}</span>
+                <span class="text-xs text-slate-400">${viewMode === 'single' ? escapeHtml(selectedTask) : '全工項進度（點樓層展開明細）'}</span>
               </div>
               <span class="text-[11px] text-slate-500">頂層 ↑</span>
             </div>
@@ -1062,6 +1363,7 @@
     }
 
     function toggleQuickTap() {
+      if (isReadonlyMode) return;
       quickTapMode = !quickTapMode;
       const btn = document.getElementById('btnQuickTap');
       const lbl = document.getElementById('quickTapLabel');
@@ -1075,6 +1377,14 @@
     }
 
     async function handleFloorClick(bldg, floor) {
+      if (isReadonlyMode) {
+        const site = sites[activeSiteIdx];
+        const rec = site?.data?.[bldg]?.[selectedTask]?.[floor] || { status: 'none', date: '' };
+        const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
+        const stMap = { done: '已完工', partial: '跳戶/部分', issue: '缺料/待修', none: '未施作' };
+        showToast(`🔒 唯讀模式｜${bldg} ${floorLabel} ${selectedTask}：${stMap[rec.status] || '未施作'}${rec.date ? `（${rec.date}）` : ''}`);
+        return;
+      }
       if (!quickTapMode) {
         openFloorModal(bldg, floor);
         return;
@@ -1104,6 +1414,7 @@
     }
 
     function openFloorModal(bldg, floor) {
+      if (isReadonlyMode) return;
       activeFloorContext = { bldg, floor };
       const site = sites[activeSiteIdx];
       document.getElementById('modalFloorTitle').textContent = `${site.name} — ${bldg} ${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
@@ -1182,6 +1493,7 @@
 
     // 雲端設定 Modal
     function openCloudModal() {
+      if (isReadonlyMode) return;
       document.getElementById('gasUrlInput').value = gasUrl;
       document.getElementById('cloudModal').classList.remove('hidden');
     }
@@ -1208,6 +1520,7 @@
 
     // 新增工項
     function openAddTaskModal() {
+      if (isReadonlyMode) return;
       document.getElementById('newTaskNameInput').value = '';
       document.getElementById('addTaskModal').classList.remove('hidden');
       setTimeout(() => document.getElementById('newTaskNameInput').focus(), 60);
@@ -1250,13 +1563,397 @@
       }
     }
 
-    // 系統管理與獨立案場管理（新增／改名／封存／還原已封存）
+    // 系統管理與獨立案場管理（分享進度／新增／改名／封存／還原已封存）
     function openSiteManageModal() {
+      if (isReadonlyMode) return;
       const site = sites[activeSiteIdx];
       const lbl = document.getElementById('siteManageCurrentName');
       if (lbl) lbl.textContent = site?.name || '無案場';
       renderArchivedSitesSection();
       document.getElementById('siteManageModal').classList.remove('hidden');
+    }
+
+    // ==========================================
+    // 統一分享案場進度（立面進度矩陣圖卡 Canvas ＋ 唯讀看板連結）
+    // ==========================================
+    function drawRoundedRectPath(ctx, x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.arcTo(x + w, y, x + w, y + h, radius);
+      ctx.arcTo(x + w, y + h, x, y + h, radius);
+      ctx.arcTo(x, y + h, x, y, radius);
+      ctx.arcTo(x, y, x + w, y, radius);
+      ctx.closePath();
+    }
+
+    function renderSiteMatrixCardCanvas(site) {
+      const buildings = Array.isArray(site.buildings) ? site.buildings : [];
+      const floors = Array.isArray(site.floors) ? [...site.floors].reverse() : []; // 頂層至 1F
+      const tasks = Array.isArray(site.tasks) ? site.tasks : [];
+
+      const scale = 2; // 高解析度 2x Retina
+      const padX = 28;
+      const padY = 28;
+      const cardPad = 18;
+      const leftColW = 112; // 樓層 + 完成比例
+      const cellW = 34;     // 每項工項欄寬
+      const rowH = 30;      // 每樓層列高
+      const bldgTitleH = 38;
+      const bldgGap = 20;
+
+      const maxTaskChars = tasks.reduce((mx, t) => Math.max(mx, Array.from(String(t || '')).length), 4);
+      const taskHeaderH = Math.max(96, maxTaskChars * 16 + 24);
+
+      const matrixW = leftColW + Math.max(tasks.length, 1) * cellW;
+      const logicalW = Math.max(760, padX * 2 + cardPad * 2 + matrixW);
+
+      const topHeaderH = 92;
+      const legendH = 42;
+      const singleBldgH = cardPad * 2 + bldgTitleH + taskHeaderH + floors.length * rowH + 6;
+      const totalBldgsH = buildings.length * singleBldgH + Math.max(0, buildings.length - 1) * bldgGap;
+      const footerH = 38;
+      const logicalH = padY * 2 + topHeaderH + 14 + legendH + 16 + totalBldgsH + footerH;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(logicalW * scale);
+      canvas.height = Math.round(logicalH * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+
+      const fontSans = '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
+      const fontMono = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+
+      // 深色高對比底色
+      ctx.fillStyle = '#0b1120';
+      ctx.fillRect(0, 0, logicalW, logicalH);
+
+      // 頂部案場標題與總完成率卡片
+      const now = new Date();
+      const exportTimeStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const sitePct = calcSiteCompletion(site);
+
+      let cursorY = padY;
+      drawRoundedRectPath(ctx, padX, cursorY, logicalW - padX * 2, topHeaderH, 16);
+      ctx.fillStyle = '#111c33';
+      ctx.fill();
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // 左側：案場名稱與匯出時間
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `800 26px ${fontSans}`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(`🏗️ ${site.name}`, padX + 20, cursorY + 34);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `600 13px ${fontSans}`;
+      ctx.fillText(`立面施工進度矩陣總覽　｜　匯出時間：${exportTimeStr}`, padX + 20, cursorY + 67);
+
+      // 右側：全案總完成率徽章
+      const pctBoxW = 148;
+      const pctBoxH = 66;
+      const pctBoxX = logicalW - padX - pctBoxW - 14;
+      const pctBoxY = cursorY + (topHeaderH - pctBoxH) / 2;
+      drawRoundedRectPath(ctx, pctBoxX, pctBoxY, pctBoxW, pctBoxH, 12);
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
+      ctx.fill();
+      ctx.strokeStyle = '#34d399';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#a7f3d0';
+      ctx.font = `700 11px ${fontSans}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('全案總完成率', pctBoxX + pctBoxW / 2, pctBoxY + 19);
+
+      ctx.fillStyle = '#00FF00';
+      ctx.font = `900 28px ${fontMono}`;
+      ctx.fillText(`${sitePct}%`, pctBoxX + pctBoxW / 2, pctBoxY + 47);
+
+      cursorY += topHeaderH + 14;
+
+      // 狀態圖例列
+      drawRoundedRectPath(ctx, padX, cursorY, logicalW - padX * 2, legendH, 12);
+      ctx.fillStyle = '#0f172a';
+      ctx.fill();
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      const legends = [
+        { color: '#00FF00', stroke: '#4ade80', label: '已完工' },
+        { color: '#FFD700', stroke: '#fde047', label: '跳戶/部分' },
+        { color: '#FF5252', stroke: '#f87171', label: '缺料/待修' },
+        { color: '#1e293b', stroke: '#475569', label: '未施作' }
+      ];
+      let lx = padX + 18;
+      const ly = cursorY + legendH / 2;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 13px ${fontSans}`;
+      legends.forEach(item => {
+        drawRoundedRectPath(ctx, lx, ly - 8, 16, 16, 4);
+        ctx.fillStyle = item.color;
+        ctx.fill();
+        ctx.strokeStyle = item.stroke;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(item.label, lx + 23, ly + 1);
+        lx += ctx.measureText(item.label).width + 48;
+      });
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#64748b';
+      ctx.font = `600 12px ${fontSans}`;
+      ctx.fillText(`共 ${buildings.length} 棟 ・ ${floors.length} 層 ・ ${tasks.length} 項工項`, logicalW - padX - 18, ly + 1);
+
+      cursorY += legendH + 16;
+
+      // 依序繪製每一棟的二維矩陣表
+      const innerCardW = logicalW - padX * 2;
+      const tableStartX = padX + Math.floor((innerCardW - matrixW) / 2);
+
+      buildings.forEach(bldg => {
+        let bldgDone = 0, bldgTotal = 0;
+        floors.forEach(f => {
+          tasks.forEach(t => {
+            bldgTotal++;
+            if (site.data?.[bldg]?.[t]?.[f]?.status === 'done') bldgDone++;
+          });
+        });
+        const bldgPct = bldgTotal === 0 ? 0 : Math.round((bldgDone / bldgTotal) * 100);
+
+        drawRoundedRectPath(ctx, padX, cursorY, innerCardW, singleBldgH, 16);
+        ctx.fillStyle = '#111c33';
+        ctx.fill();
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // 棟別標題列
+        const titleY = cursorY + cardPad;
+        drawRoundedRectPath(ctx, tableStartX, titleY, 72, 28, 7);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill();
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `800 15px ${fontSans}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(bldg, tableStartX + 36, titleY + 14);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = `700 13px ${fontSans}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(`完成進度：${bldgDone}/${bldgTotal} 項（${bldgPct}%）`, tableStartX + 84, titleY + 14);
+
+        ctx.fillStyle = '#64748b';
+        ctx.font = `600 12px ${fontSans}`;
+        ctx.textAlign = 'right';
+        ctx.fillText('頂層 ↑', tableStartX + matrixW, titleY + 14);
+
+        // 表頭列（左側樓層標題 + 右側直排中文字工項名稱）
+        const headerTopY = titleY + bldgTitleH;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(tableStartX, headerTopY, matrixW, taskHeaderH);
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tableStartX, headerTopY, matrixW, taskHeaderH);
+
+        // 左側表頭格
+        ctx.beginPath();
+        ctx.moveTo(tableStartX + leftColW, headerTopY);
+        ctx.lineTo(tableStartX + leftColW, headerTopY + taskHeaderH);
+        ctx.stroke();
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = `800 13px ${fontSans}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('樓層 / 完成', tableStartX + leftColW / 2, headerTopY + taskHeaderH - 18);
+
+        // 直排中文字繪製每一個工項名稱（由上而下逐字置中，底部對齊表頭下緣）
+        ctx.font = `700 13px ${fontSans}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        tasks.forEach((tName, tIdx) => {
+          const colX = tableStartX + leftColW + tIdx * cellW;
+          if (tIdx > 0) {
+            ctx.strokeStyle = '#1e293b';
+            ctx.beginPath();
+            ctx.moveTo(colX, headerTopY);
+            ctx.lineTo(colX, headerTopY + taskHeaderH);
+            ctx.stroke();
+          }
+          const chars = Array.from(String(tName || ''));
+          const charStep = 15.5;
+          const totalTextH = chars.length * charStep;
+          const startCharY = headerTopY + taskHeaderH - 12 - totalTextH + charStep / 2;
+          ctx.fillStyle = '#e2e8f0';
+          chars.forEach((ch, cIdx) => {
+            ctx.fillText(ch, colX + cellW / 2, startCharY + cIdx * charStep);
+          });
+        });
+
+        // 樓層進度列（頂層至 1F）
+        let rowY = headerTopY + taskHeaderH;
+        floors.forEach((floor, fIdx) => {
+          const floorLabel = `${floor}${/^\d+$/.test(floor) ? 'F' : ''}`;
+          let fDone = 0;
+          tasks.forEach(t => {
+            if (site.data?.[bldg]?.[t]?.[floor]?.status === 'done') fDone++;
+          });
+
+          // 奇偶列微調底色方便視覺對齊
+          ctx.fillStyle = fIdx % 2 === 0 ? '#0d1526' : '#0b1220';
+          ctx.fillRect(tableStartX, rowY, matrixW, rowH);
+
+          // 列分隔線
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tableStartX, rowY, matrixW, rowH);
+
+          // 左側固定欄分隔線
+          ctx.strokeStyle = '#334155';
+          ctx.beginPath();
+          ctx.moveTo(tableStartX + leftColW, rowY);
+          ctx.lineTo(tableStartX + leftColW, rowY + rowH);
+          ctx.stroke();
+
+          // 樓層名稱 + 該層完成比例
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `800 13px ${fontMono}`;
+          ctx.fillText(floorLabel, tableStartX + 10, rowY + rowH / 2);
+
+          ctx.textAlign = 'right';
+          ctx.fillStyle = (fDone === tasks.length && tasks.length > 0) ? '#00FF00' : '#94a3b8';
+          ctx.font = `700 11px ${fontMono}`;
+          ctx.fillText(`${fDone}/${tasks.length}`, tableStartX + leftColW - 10, rowY + rowH / 2);
+
+          // 中間各工項狀態色塊
+          tasks.forEach((t, tIdx) => {
+            const colX = tableStartX + leftColW + tIdx * cellW;
+            const st = site.data?.[bldg]?.[t]?.[floor]?.status || 'none';
+            const bx = colX + 5;
+            const by = rowY + 5;
+            const bw = cellW - 10;
+            const bh = rowH - 10;
+
+            drawRoundedRectPath(ctx, bx, by, bw, bh, 5);
+            if (st === 'done') {
+              ctx.fillStyle = '#00FF00';
+              ctx.fill();
+            } else if (st === 'partial') {
+              ctx.fillStyle = '#FFD700';
+              ctx.fill();
+            } else if (st === 'issue') {
+              ctx.fillStyle = '#FF5252';
+              ctx.fill();
+            } else {
+              ctx.fillStyle = '#1e293b';
+              ctx.fill();
+              ctx.strokeStyle = '#334155';
+              ctx.lineWidth = 1;
+              ctx.stroke();
+            }
+          });
+
+          rowY += rowH;
+        });
+
+        cursorY += singleBldgH + bldgGap;
+      });
+
+      // 底部頁尾標註
+      ctx.fillStyle = '#475569';
+      ctx.font = `600 12px ${fontSans}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`工地立面進度看板｜${site.name}｜產生時間 ${exportTimeStr}`, logicalW / 2, logicalH - padY / 2 - 6);
+
+      return canvas;
+    }
+
+    function openShareProgressModal() {
+      if (isReadonlyMode) return;
+      const site = sites[activeSiteIdx];
+      if (!site) {
+        showToast('⚠️ 目前沒有可分享的案場');
+        return;
+      }
+      document.getElementById('siteManageModal').classList.add('hidden');
+      document.getElementById('shareProgressModalTitle').textContent = `📤 分享進度 — ${site.name}`;
+
+      // 功能 A：即時生成高解析立面進度矩陣圖卡
+      const canvas = renderSiteMatrixCardCanvas(site);
+      lastShareMatrixCanvas = canvas;
+      const safeName = String(site.name || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
+      const dateTag = getTodayMD().replace('/', '-');
+      lastShareMatrixFileName = `立面進度矩陣_${safeName}_${dateTag}.png`;
+      lastShareMatrixTitle = `${site.name} 立面進度矩陣總覽（${calcSiteCompletion(site)}%）`;
+
+      document.getElementById('shareMatrixCardImg').src = canvas.toDataURL('image/png');
+      document.getElementById('shareMatrixCardMeta').textContent =
+        `${site.buildings.length} 棟・${site.tasks.length} 項工項・總進度 ${calcSiteCompletion(site)}%`;
+
+      // 功能 B：產生唯讀進度看板連結（目前網址?site=目前案場名稱&readonly=1）
+      const baseUrl = window.location.origin + window.location.pathname;
+      const readonlyUrl = `${baseUrl}?site=${encodeURIComponent(site.name)}&readonly=1`;
+      document.getElementById('readonlyShareLinkInput').value = readonlyUrl;
+
+      document.getElementById('shareProgressModal').classList.remove('hidden');
+    }
+
+    function closeShareProgressModal() {
+      document.getElementById('shareProgressModal').classList.add('hidden');
+    }
+
+    async function shareMatrixProgressCard() {
+      if (!lastShareMatrixCanvas) return;
+      try {
+        await ReportCard.shareCardImage(lastShareMatrixCanvas, {
+          fileName: lastShareMatrixFileName,
+          title: lastShareMatrixTitle,
+          notifyFn: showToast
+        });
+      } catch (err) {
+        console.error(err);
+        showToast('❌ 分享失敗，請改用「下載圖卡 PNG」');
+      }
+    }
+
+    async function downloadMatrixProgressCard() {
+      if (!lastShareMatrixCanvas) return;
+      try {
+        await ReportCard.saveCardToDevice(lastShareMatrixCanvas, lastShareMatrixFileName, showToast);
+      } catch (err) {
+        console.error(err);
+        showToast('❌ 下載圖片失敗，請長按預覽圖存檔');
+      }
+    }
+
+    function copyReadonlyShareLink() {
+      const input = document.getElementById('readonlyShareLinkInput');
+      const shareUrl = input ? input.value.trim() : '';
+      if (!shareUrl) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareUrl).then(() => {
+          showToast('✅ 已複製唯讀進度看板連結');
+        }).catch(() => {
+          prompt('請複製以下唯讀進度看板連結：', shareUrl);
+        });
+      } else {
+        prompt('請複製以下唯讀進度看板連結：', shareUrl);
+      }
     }
 
     function closeSiteManageModal() {
@@ -1341,6 +2038,7 @@
     }
 
     function openMenuModal() {
+      if (isReadonlyMode) return;
       document.getElementById('menuModal').classList.remove('hidden');
     }
 
@@ -1535,6 +2233,7 @@
     }
 
     function openManageTasksModal() {
+      if (isReadonlyMode) return;
       const site = sites[activeSiteIdx];
       if (!site) return;
       manageTasksOrderDraft = Array.isArray(site.tasks) ? [...site.tasks] : [];
@@ -2336,6 +3035,7 @@
     }
 
     function triggerProgressImagePicker() {
+      if (isReadonlyMode) return;
       if (!gasUrl) {
         showToast('⚠️ 請先設定 Google Apps Script 雲端同步網址');
         openCloudModal();
@@ -3447,6 +4147,7 @@
     }
 
     function openPendingModal() {
+      if (isReadonlyMode) return;
       if (!gasUrl) {
         showToast('⚠️ 請先設定 Google Apps Script 雲端同步網址');
         openCloudModal();
@@ -4109,8 +4810,14 @@
       });
     }
 
-    renderAll();
-    if (gasUrl) {
+    applyReadonlyModeUI();
+    applyRequestedSiteIfPresent();
+    if (isReadonlyMode) {
+      setViewMode('overview');
+    } else {
+      renderAll();
+    }
+    if (getEffectiveGasUrl()) {
       syncFromCloud();
     }
   </script>
