@@ -12,6 +12,7 @@
   <link rel="apple-touch-icon" href="icon-report.svg" />
   <title>工地進度回報</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="report-card.js"></script>
   <style>
     * { -webkit-tap-highlight-color: transparent; }
     body {
@@ -115,17 +116,17 @@
         <span>再填一筆（沿用案場、免重填姓名）</span>
       </button>
 
-      <!-- 底部主送出按鈕 -->
+      <!-- 底部主按鈕：先預覽彙整圖卡，確認無誤再送出 -->
       <div class="pt-1">
-        <button onclick="submitAllBlocks()" id="btnSubmitReport" type="button"
-          class="tap-btn w-full py-4 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-base font-extrabold shadow-xl shadow-emerald-950/50 flex items-center justify-center gap-2">
-          <span>📤</span>
-          <span id="btnSubmitLabel">送出施工進度回報</span>
+        <button onclick="openPreviewCardModal()" id="btnPreviewReport" type="button"
+          class="tap-btn w-full py-4 px-5 rounded-2xl bg-orange-600 hover:bg-orange-500 text-white text-base font-extrabold shadow-xl shadow-orange-950/50 flex items-center justify-center gap-2">
+          <span>👁️</span>
+          <span id="btnPreviewLabel">預覽彙整圖卡</span>
         </button>
       </div>
     </div>
 
-    <!-- 送出成功畫面 + 記事本風格文字圖卡 -->
+    <!-- 送出成功畫面 + 自由匯出（分享／儲存） -->
     <section id="successView" class="hidden rounded-2xl bg-slate-900 border border-emerald-500/40 p-5 shadow-2xl space-y-4">
       <div class="text-center space-y-1.5">
         <div class="w-14 h-14 mx-auto rounded-full bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-3xl">
@@ -135,21 +136,27 @@
         <p id="successDetailText" class="text-xs text-slate-300"></p>
       </div>
 
-      <!-- 產生的記事本風格文字圖卡預覽 -->
+      <!-- 彙整圖卡預覽 -->
       <div class="rounded-xl bg-slate-950 border border-slate-800 p-2.5 space-y-2">
         <div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
-          <span>📋 本次進度回報文字圖卡</span>
-          <span>手機可點下載或長按圖片轉傳 LINE</span>
+          <span>📋 本次工程進度彙整圖卡</span>
+          <span>可點下方分享或儲存至本機</span>
         </div>
-        <img id="notepadCardPreview" src="" alt="工程進度回報文字圖片"
+        <img id="notepadCardPreview" src="" alt="工程進度彙整圖卡"
           class="w-full rounded-lg border border-slate-700 shadow-lg bg-white" />
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-        <button onclick="downloadNotepadCard()" type="button"
-          class="tap-btn w-full py-3.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-extrabold flex items-center justify-center gap-1.5 shadow">
-          <span>📥</span><span>下載文字圖片（方便轉傳 LINE）</span>
-        </button>
+      <div class="space-y-2.5 pt-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <button onclick="shareSubmittedCard()" type="button"
+            class="tap-btn w-full py-3.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-extrabold flex items-center justify-center gap-1.5 shadow">
+            <span>📤</span><span>分享圖片（選擇應用程式）</span>
+          </button>
+          <button onclick="saveSubmittedCard()" type="button"
+            class="tap-btn w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-extrabold flex items-center justify-center gap-1.5 shadow">
+            <span>💾</span><span>儲存至本機</span>
+          </button>
+        </div>
         <button onclick="resetForNextReport()" type="button"
           class="tap-btn w-full py-3.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-sm font-bold flex items-center justify-center gap-1.5">
           <span>🔄</span><span>繼續回報下一筆</span>
@@ -158,6 +165,35 @@
     </section>
 
   </main>
+
+  <!-- 送出前預覽彙整圖卡 Modal（兩段式防呆確認） -->
+  <div id="previewCardModal" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-orange-500/40 w-full max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col shadow-2xl">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-extrabold text-white">👁️ 預覽工程進度彙整圖卡</h3>
+          <p id="previewModalMeta" class="text-[11px] text-slate-400 mt-0.5">請核對以下圖卡內容，確認無誤後再正式送出</p>
+        </div>
+        <button onclick="closePreviewCardModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="p-3.5 overflow-y-auto space-y-2 flex-1">
+        <img id="previewModalImg" src="" alt="預覽工程進度彙整圖卡"
+          class="w-full rounded-xl border border-slate-700 shadow-lg bg-white" />
+      </div>
+
+      <div class="px-4 py-3 border-t border-slate-800 bg-slate-900/95 grid grid-cols-2 gap-2.5 rounded-b-2xl">
+        <button onclick="closePreviewCardModal()" id="btnBackToEdit" type="button"
+          class="tap-btn w-full py-3 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5">
+          <span>✏️</span><span>返回修改</span>
+        </button>
+        <button onclick="confirmSubmitDraft()" id="btnConfirmSubmit" type="button"
+          class="tap-btn w-full py-3 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-extrabold shadow flex items-center justify-center gap-1.5">
+          <span>✅</span><span>確認無誤並送出</span>
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- 送出中載入遮罩 -->
   <div id="loadingOverlay" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
@@ -211,8 +247,10 @@
     let availableSites = []; // 僅存 { name, buildings, floors, tasks }，嚴格不存進度與備註
     let blocks = [];
     let nextBlockId = 1;
-    let lastNotepadDataUrl = '';
-    let lastNotepadFileName = '施工進度回報.png';
+    let lastSubmittedCanvas = null;
+    let lastSubmittedFileName = '工程進度回報.png';
+    let lastSubmittedTitle = '工程施工進度回報單';
+    let pendingSubmitDraft = null;
 
     // 支援首次透過工務分享連結 ?api=... 自動寫入連線網址並清除網址列參數
     (function bootstrapApiFromQuery() {
@@ -860,21 +898,14 @@
         `;
       }).join('');
 
-      document.getElementById('btnSubmitLabel').textContent = blocks.length > 1
-        ? `送出全部 ${blocks.length} 筆施工進度回報`
-        : '送出施工進度回報';
+      document.getElementById('btnPreviewLabel').textContent = blocks.length > 1
+        ? `預覽彙整圖卡（共 ${blocks.length} 筆）`
+        : '預覽彙整圖卡';
     }
 
     // ==========================================
-    // 送出回報至後端待審核區（submitWorkerReport）
+    // 兩段式預覽圖卡 → 確認送出至後端待審核區（submitWorkerReport）
     // ==========================================
-    function getStatusLabel(status) {
-      if (status === 'done') return '已完工';
-      if (status === 'partial') return '僅做一半';
-      if (status === 'issue') return '缺料待修';
-      return '未施作';
-    }
-
     function setLoading(show, title = '', sub = '') {
       const el = document.getElementById('loadingOverlay');
       if (show) {
@@ -886,13 +917,7 @@
       }
     }
 
-    async function submitAllBlocks() {
-      if (!gasUrl) {
-        showToast('⚠️ 請先設定工地連線網址');
-        openApiConfigModal();
-        return;
-      }
-
+    function buildValidatedDraft() {
       const reporter = document.getElementById('reporterInput').value.trim();
       const workDateIso = document.getElementById('workDateInput').value || getTodayISO();
       const workDateMD = formatIsoToMD(workDateIso);
@@ -900,10 +925,9 @@
       if (!reporter) {
         showToast('⚠️ 請輸入「填寫人／工班廠商」');
         document.getElementById('reporterInput').focus();
-        return;
+        return null;
       }
 
-      // 驗證每個區塊並整理送出格式
       const preparedBlocks = [];
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
@@ -915,24 +939,23 @@
 
         if (!b.siteName) {
           showToast(`⚠️ 第 ${i + 1} 筆請選擇工地案場`);
-          return;
+          return null;
         }
         if (!b.building) {
           showToast(`⚠️ 第 ${i + 1} 筆請選擇棟別`);
-          return;
+          return null;
         }
         if (!b.floors || b.floors.length === 0) {
           showToast(`⚠️ 第 ${i + 1} 筆請至少選擇一個樓層`);
-          return;
+          return null;
         }
         if (allTasks.length === 0) {
           showToast(`⚠️ 第 ${i + 1} 筆請至少勾選一項施工工項或填寫「其他」`);
-          return;
+          return null;
         }
 
         const site = getSiteByName(b.siteName);
         const siteFloors = site?.floors || DEFAULT_FLOORS;
-        // 依高樓層到低樓層排序送出
         const orderedFloors = [...b.floors].sort((a, c) => {
           const ia = siteFloors.indexOf(a);
           const ic = siteFloors.indexOf(c);
@@ -944,7 +967,7 @@
           siteName: b.siteName,
           building: b.building,
           floors: orderedFloors,
-          floorSummary: formatCompactFloors(orderedFloors, siteFloors),
+          floorSummary: ReportCard.formatCompactFloors(orderedFloors, siteFloors),
           tasks: allTasks,
           status: b.status || 'done',
           note: String(b.note || '').trim(),
@@ -953,13 +976,60 @@
         });
       }
 
+      return { reporter, workDateMD, preparedBlocks };
+    }
+
+    function openPreviewCardModal() {
+      const draft = buildValidatedDraft();
+      if (!draft) return;
+
+      const previewCanvas = ReportCard.renderCardCanvas({
+        title: '工程施工進度回報單',
+        badgeText: '送出前預覽',
+        accentColor: '#ea580c',
+        siteHeaderBg: '#fff7ed',
+        siteHeaderText: '#9a3412',
+        workDate: draft.workDateMD,
+        reporter: draft.reporter,
+        blocks: draft.preparedBlocks,
+        sitesLookup: availableSites
+      });
+
+      pendingSubmitDraft = { ...draft, previewCanvas };
+
+      const photoCount = draft.preparedBlocks.filter(b => b.imageBase64).length;
+      const photoNote = photoCount > 0 ? `（含 ${photoCount} 張現場照片）` : '';
+      document.getElementById('previewModalMeta').textContent =
+        `共 ${draft.preparedBlocks.length} 組回報明細${photoNote}，核對無誤後請按「確認無誤並送出」`;
+      document.getElementById('previewModalImg').src = previewCanvas.toDataURL('image/png');
+      document.getElementById('previewCardModal').classList.remove('hidden');
+    }
+
+    function closePreviewCardModal() {
+      document.getElementById('previewCardModal').classList.add('hidden');
+    }
+
+    async function confirmSubmitDraft() {
+      if (!pendingSubmitDraft) return;
+      if (!gasUrl) {
+        closePreviewCardModal();
+        showToast('⚠️ 請先設定工地連線網址');
+        openApiConfigModal();
+        return;
+      }
+
+      const { reporter, workDateMD, preparedBlocks } = pendingSubmitDraft;
       localStorage.setItem('worker_report_name', reporter);
       if (preparedBlocks[0]?.siteName) {
         localStorage.setItem('worker_report_last_site', preparedBlocks[0].siteName);
       }
 
-      const btn = document.getElementById('btnSubmitReport');
-      btn.disabled = true;
+      const btnConfirm = document.getElementById('btnConfirmSubmit');
+      const btnBack = document.getElementById('btnBackToEdit');
+      btnConfirm.disabled = true;
+      btnBack.disabled = true;
+
+      closePreviewCardModal();
       setLoading(
         true,
         '正在送出回報至待審核區...',
@@ -991,22 +1061,30 @@
           throw new Error(json.message || '送出失敗，請稍後再試');
         }
 
-        // 前端 HTML5 Canvas 繪製高解析記事本風格文字圖卡
-        const cardDataUrl = generateWorkerNotepadCard({
+        // 產生正式已送出版本的高解析彙整圖卡
+        const finalCanvas = ReportCard.renderCardCanvas({
           title: '工程施工進度回報單',
+          badgeText: '已送出待審核',
+          accentColor: '#ea580c',
+          siteHeaderBg: '#fff7ed',
+          siteHeaderText: '#9a3412',
           workDate: workDateMD,
           reporter,
-          blocks: preparedBlocks
+          blocks: preparedBlocks,
+          sitesLookup: availableSites
         });
-        lastNotepadDataUrl = cardDataUrl;
-        const safeSite = (preparedBlocks[0]?.siteName || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
-        lastNotepadFileName = `進度回報_${workDateMD.replace('/', '-')}_${safeSite}_${reporter}.png`;
 
-        document.getElementById('notepadCardPreview').src = cardDataUrl;
+        lastSubmittedCanvas = finalCanvas;
+        const safeSite = (preparedBlocks[0]?.siteName || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
+        lastSubmittedFileName = `進度回報_${workDateMD.replace('/', '-')}_${safeSite}_${reporter}.png`;
+        lastSubmittedTitle = `工程施工進度回報（${workDateMD} ${reporter}）`;
+
+        document.getElementById('notepadCardPreview').src = finalCanvas.toDataURL('image/png');
         const totalRows = json.insertedCount || preparedBlocks.reduce((acc, b) => acc + b.floors.length * b.tasks.length, 0);
         document.getElementById('successDetailText').textContent =
           `填寫人：${reporter}　｜　施作日期：${workDateMD}　｜　共送出 ${preparedBlocks.length} 組（${totalRows} 筆明細）`;
 
+        pendingSubmitDraft = null;
         setLoading(false);
         document.getElementById('reportFormView').classList.add('hidden');
         document.getElementById('successView').classList.remove('hidden');
@@ -1017,197 +1095,33 @@
         setLoading(false);
         showToast(`❌ ${err.message || '送出失敗，請檢查網路連線'}`);
       } finally {
-        btn.disabled = false;
+        btnConfirm.disabled = false;
+        btnBack.disabled = false;
       }
     }
 
-    // ==========================================
-    // HTML5 Canvas 繪製高解析度、白底黑字「記事本風格文字圖卡」
-    // ==========================================
-    function wrapCanvasText(ctx, text, maxWidth) {
-      const lines = [];
-      let current = '';
-      for (const ch of String(text || '')) {
-        const test = current + ch;
-        if (ctx.measureText(test).width > maxWidth && current) {
-          lines.push(current);
-          current = ch;
-        } else {
-          current = test;
-        }
-      }
-      if (current) lines.push(current);
-      return lines.length > 0 ? lines : [''];
-    }
-
-    function generateWorkerNotepadCard({ title, workDate, reporter, blocks: cardBlocks }) {
-      const width = 1080;
-      const padX = 72;
-      const contentWidth = width - padX * 2;
-      const fontFamily = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
-
-      // 先建立量測用 canvas 計算總高度
-      const measureCanvas = document.createElement('canvas');
-      const mCtx = measureCanvas.getContext('2d');
-
-      // 依案場分組
-      const groupedBySite = [];
-      const siteMap = new Map();
-      cardBlocks.forEach(b => {
-        if (!siteMap.has(b.siteName)) {
-          const entry = { siteName: b.siteName, entries: [] };
-          siteMap.set(b.siteName, entry);
-          groupedBySite.push(entry);
-        }
-        siteMap.get(b.siteName).entries.push(b);
-      });
-
-      const drawOps = [];
-      let y = 84;
-
-      // 標題區
-      drawOps.push({ type: 'header', y, title, workDate, reporter });
-      y += 172;
-
-      groupedBySite.forEach(group => {
-        drawOps.push({ type: 'siteHeader', y, text: `【${group.siteName}】` });
-        y += 66;
-
-        group.entries.forEach(entry => {
-          const statusLabel = getStatusLabel(entry.status);
-          const taskText = entry.tasks.join('、');
-          const mainLine = `${entry.building}　${entry.floorSummary}　｜　${taskText}`;
-
-          mCtx.font = `700 34px ${fontFamily}`;
-          const mainLines = wrapCanvasText(mCtx, mainLine, contentWidth - 40);
-          let noteLines = [];
-          if (entry.note) {
-            mCtx.font = `500 28px ${fontFamily}`;
-            noteLines = wrapCanvasText(mCtx, `備註：${entry.note}`, contentWidth - 48);
-          }
-
-          drawOps.push({
-            type: 'item',
-            y,
-            lines: mainLines,
-            status: entry.status,
-            statusLabel,
-            noteLines
-          });
-
-          y += mainLines.length * 48 + 54;
-          if (noteLines.length > 0) {
-            y += noteLines.length * 40 + 10;
-          }
-          y += 22;
+    async function shareSubmittedCard() {
+      if (!lastSubmittedCanvas) return;
+      try {
+        await ReportCard.shareCardImage(lastSubmittedCanvas, {
+          fileName: lastSubmittedFileName,
+          title: lastSubmittedTitle,
+          notifyFn: showToast
         });
-
-        y += 22;
-      });
-
-      const now = new Date();
-      const nowStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      drawOps.push({ type: 'footer', y: y + 16, text: `回報時間：${nowStr}　｜　工地施工進度看板` });
-      const totalHeight = Math.max(y + 110, 520);
-
-      // 正式繪製高解析白底黑字記事本風格圖卡
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = totalHeight;
-      const ctx = canvas.getContext('2d');
-
-      // 純白紙張底色 + 頂部色條
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, width, totalHeight);
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, 0, width, 18);
-
-      // 外框細節
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(20, 34, width - 40, totalHeight - 54);
-
-      drawOps.forEach(op => {
-        if (op.type === 'header') {
-          ctx.fillStyle = '#0f172a';
-          ctx.font = `900 48px ${fontFamily}`;
-          ctx.fillText(op.title, padX, op.y + 38);
-
-          ctx.fillStyle = '#334155';
-          ctx.font = `700 32px ${fontFamily}`;
-          ctx.fillText(`施作日期：${op.workDate}　　填寫人：${op.reporter}`, padX, op.y + 102);
-
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(padX, op.y + 132);
-          ctx.lineTo(width - padX, op.y + 132);
-          ctx.stroke();
-        } else if (op.type === 'siteHeader') {
-          ctx.fillStyle = '#f1f5f9';
-          ctx.fillRect(padX, op.y - 6, contentWidth, 52);
-          ctx.fillStyle = '#0f172a';
-          ctx.font = `900 36px ${fontFamily}`;
-          ctx.fillText(op.text, padX + 14, op.y + 32);
-        } else if (op.type === 'item') {
-          ctx.fillStyle = '#111827';
-          ctx.font = `700 34px ${fontFamily}`;
-          op.lines.forEach((line, idx) => {
-            const prefix = idx === 0 ? '• ' : '  ';
-            ctx.fillText(prefix + line, padX + 8, op.y + 34 + idx * 48);
-          });
-
-          const badgeY = op.y + 34 + (op.lines.length - 1) * 48 + 44;
-          const statusColor = op.status === 'done' ? '#15803d' : op.status === 'partial' ? '#b45309' : '#dc2626';
-          ctx.fillStyle = statusColor;
-          ctx.font = `800 30px ${fontFamily}`;
-          ctx.fillText(`狀態：${op.statusLabel}`, padX + 38, badgeY);
-
-          let bottomY = badgeY;
-          if (op.noteLines && op.noteLines.length > 0) {
-            ctx.fillStyle = '#475569';
-            ctx.font = `500 28px ${fontFamily}`;
-            op.noteLines.forEach((line, idx) => {
-              const ny = badgeY + 42 + idx * 40;
-              ctx.fillText(line, padX + 38, ny);
-              bottomY = ny;
-            });
-          }
-
-          ctx.strokeStyle = '#e2e8f0';
-          ctx.lineWidth = 2;
-          ctx.setLineDash([8, 6]);
-          ctx.beginPath();
-          ctx.moveTo(padX, bottomY + 24);
-          ctx.lineTo(width - padX, bottomY + 24);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        } else if (op.type === 'footer') {
-          ctx.strokeStyle = '#cbd5e1';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(padX, op.y - 26);
-          ctx.lineTo(width - padX, op.y - 26);
-          ctx.stroke();
-
-          ctx.fillStyle = '#64748b';
-          ctx.font = `500 24px ${fontFamily}`;
-          ctx.fillText(op.text, padX, op.y + 12);
-        }
-      });
-
-      return canvas.toDataURL('image/png');
+      } catch (err) {
+        console.error(err);
+        showToast('❌ 分享圖片失敗，請改用「儲存至本機」');
+      }
     }
 
-    function downloadNotepadCard() {
-      if (!lastNotepadDataUrl) return;
-      const a = document.createElement('a');
-      a.href = lastNotepadDataUrl;
-      a.download = lastNotepadFileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      showToast('📥 已觸發圖片下載（若 iPhone 未自動儲存，請長按圖片存檔）');
+    async function saveSubmittedCard() {
+      if (!lastSubmittedCanvas) return;
+      try {
+        await ReportCard.saveCardToDevice(lastSubmittedCanvas, lastSubmittedFileName, showToast);
+      } catch (err) {
+        console.error(err);
+        showToast('❌ 儲存圖片失敗，請長按圖片存檔');
+      }
     }
 
     function resetForNextReport() {

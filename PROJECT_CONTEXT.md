@@ -14,11 +14,12 @@
 
 | 檔案 | 用途說明 |
 | :--- | :--- |
-| `index.html` | 工務端主看板 SPA（立面色塊看板、待審核回報中心、AI 截圖辨識防呆清單、核准文字圖卡產生器） |
-| `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、可擴充多筆回報、記事本文字圖卡下載） |
+| `index.html` | 工務端主看板 SPA（立面色塊看板、圖卡化待審核回報中心、AI 截圖辨識防呆清單、正式核准圖卡分享） |
+| `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、可擴充多筆回報、兩段式先預覽圖卡再送出與原生分享／儲存） |
+| `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v5`，納管 `index.html`、`report.html` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v6`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -148,8 +149,8 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v5'`（納管雙 PWA 設定檔與圖示）。
-- **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v6'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
+- **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
   - `activate`：刪除所有名稱不等於 `CACHE_NAME` 的舊快取，並呼叫 `self.clients.claim()` 立即控制已開啟頁面。
@@ -332,12 +333,12 @@
 - **工班送出回報**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`）
   - Body：`{ action: "submitWorkerReport", reporter, workDate, blocks: [{ siteName, building, floors, floorSummary, tasks, status, note, imageBase64, mimeType }] }`
   - 後端自動建立 `工班回報待審核` 工作表（11 欄：`時間戳記、審核狀態、填寫人、施作日期、案場、棟別、樓層、工項、回報狀態、備註、照片雲端連結`），有附照片時每區塊僅備份一次至「工地進度照片備份」並共用連結。
-  - 前端送出成功後以 HTML5 Canvas 產生白底黑字高解析「記事本風格文字圖卡」（連續樓層整理為如 `5~2F`）。
+  - 前端採兩段式流程：**先點擊「👁️ 預覽彙整圖卡」**（透過共用 `report-card.js` 以 HTML5 Canvas 繪製高解析白底黑字圖卡，連續樓層自動合併為如 `5~2F`），提供「✏️ 返回修改」與「✅ 確認無誤並送出」；送出後提供不綁定特定通訊軟體的「📤 分享圖片（選擇應用程式）」（Web Share API，桌面不支援時自動改為下載）與「💾 儲存至本機」。
 - **讀取待審核清單**：`GET ${gasUrl}?action=getPendingReports`
-  - 回傳所有 `審核狀態 === "待審核"` 的列及其 1-based `rowNumber`。
+  - 回傳所有 `審核狀態 === "待審核"` 的列及其 1-based `rowNumber`；工務端依相同 `(時間戳記 + 填寫人)` 分組並透過 `report-card.js` 即時渲染成待審核預覽圖卡（附「📷 檢視現場照片」連結），支援「✏️ 編輯（儲存後即時重繪圖卡）」、「✅ 核准並寫入總表」與「❌ 退回／略過」。
 - **工務審核決議**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`）
   - Body：`{ action: "resolveWorkerReport", decision: "approved" | "rejected", rowNumbers: [2, 3, ...] }`
-  - 核准時前端先呼叫既有 `updateCell`（遇新工項先呼叫 `addTask`）寫入總表，再標記為 `已核准`，最後產生並提供下載「本次核准文字圖卡」。
+  - 核准時前端先呼叫既有 `updateCell`（遇新工項先呼叫 `addTask`）寫入總表、觸發 `promoteSiteToFront()` 案場置頂，再標記為 `已核准`，最後跳出正式核准圖卡視窗提供「📤 分享圖片（選擇應用程式）」與「💾 儲存至本機」。
 
 ---
 
