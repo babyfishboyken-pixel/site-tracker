@@ -438,9 +438,94 @@
     ];
 
     // ==========================================
-    // 狀態管理
+    // 狀態管理與最近更新案場置頂排序（localStorage 記憶）
     // ==========================================
-    let sites = JSON.parse(localStorage.getItem('facade_sites_v2') || 'null') || INITIAL_SITES;
+    const RECENT_SITE_ORDER_KEY = 'site_tracker_recent_order';
+
+    function getRecentSiteOrder() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(RECENT_SITE_ORDER_KEY) || '[]');
+        return Array.isArray(parsed) ? parsed.map(x => String(x || '').trim()).filter(Boolean) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveRecentSiteOrder(orderArr) {
+      try {
+        localStorage.setItem(RECENT_SITE_ORDER_KEY, JSON.stringify(orderArr));
+      } catch (e) {}
+    }
+
+    function applyRecentSiteOrder(siteList) {
+      if (!Array.isArray(siteList) || siteList.length <= 1) return siteList;
+      const order = getRecentSiteOrder();
+      if (order.length === 0) return siteList;
+
+      const byName = new Map();
+      siteList.forEach(s => {
+        if (s && s.name) byName.set(s.name, s);
+      });
+
+      const sorted = [];
+      const placed = new Set();
+      order.forEach(name => {
+        if (byName.has(name) && !placed.has(name)) {
+          sorted.push(byName.get(name));
+          placed.add(name);
+        }
+      });
+      siteList.forEach(s => {
+        if (s && !placed.has(s.name)) {
+          sorted.push(s);
+          placed.add(s.name);
+        }
+      });
+      return sorted;
+    }
+
+    function scrollSiteTabsToFront() {
+      const container = document.getElementById('siteTabsContainer');
+      if (container) {
+        container.scrollLeft = 0;
+      }
+    }
+
+    /**
+     * 將指定案場移至最前面（索引 0），寫入 localStorage 持久記憶，
+     * 即時重新渲染分頁並將橫向捲動軸拉回最左側。
+     */
+    function promoteSiteToFront(siteName, options = {}) {
+      const name = String(siteName || '').trim();
+      if (!name) return;
+      const { switchToFront = true, render = true } = options;
+
+      const order = getRecentSiteOrder().filter(n => n !== name);
+      order.unshift(name);
+      saveRecentSiteOrder(order);
+
+      const activeNameBefore = sites[activeSiteIdx]?.name;
+      const idx = sites.findIndex(s => s && s.name === name);
+      if (idx > 0) {
+        const [target] = sites.splice(idx, 1);
+        sites.unshift(target);
+      }
+
+      if (switchToFront && idx >= 0) {
+        activeSiteIdx = 0;
+      } else if (activeNameBefore) {
+        const newActiveIdx = sites.findIndex(s => s && s.name === activeNameBefore);
+        if (newActiveIdx >= 0) activeSiteIdx = newActiveIdx;
+      }
+
+      saveLocal();
+      if (render) {
+        renderAll();
+        scrollSiteTabsToFront();
+      }
+    }
+
+    let sites = applyRecentSiteOrder(JSON.parse(localStorage.getItem('facade_sites_v2') || 'null') || INITIAL_SITES);
     let activeSiteIdx = 0;
     let viewMode = 'single'; // 'single' | 'overview'
     let selectedTask = '銅門施打';
@@ -492,7 +577,7 @@
           const validSites = json.sites.filter(s => s && s.name !== '工班回報待審核');
           if (validSites.length > 0) {
             const prevName = sites[activeSiteIdx]?.name;
-            sites = validSites;
+            sites = applyRecentSiteOrder(validSites);
             const foundIdx = sites.findIndex(s => s.name === prevName);
             activeSiteIdx = foundIdx >= 0 ? foundIdx : 0;
             if (!sites[activeSiteIdx].tasks.includes(selectedTask)) {
@@ -500,6 +585,7 @@
             }
             saveLocal();
             renderAll();
+            if (activeSiteIdx === 0) scrollSiteTabsToFront();
             const now = new Date();
             const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
             updateSyncUI('connected', `已連線 Google 試算表（上次同步 ${timeStr}）`);
@@ -518,7 +604,7 @@
     }
 
     async function pushCellToCloud(siteName, building, task, floor, status, date, note) {
-      if (!gasUrl) return;
+      if (!gasUrl) return true;
       updateSyncUI('syncing', `寫入中：${building} ${floor}F ${task}...`);
       try {
         await fetch(gasUrl, {
@@ -533,8 +619,10 @@
         const now = new Date();
         const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
         updateSyncUI('connected', `已同步寫回 Google 試算表（${timeStr}）`);
+        return true;
       } catch (err) {
         updateSyncUI('error', '寫回雲端失敗，已暫存於手機');
+        return false;
       }
     }
 
@@ -740,12 +828,13 @@
       }
     }
 
-    function handleFloorClick(bldg, floor) {
+    async function handleFloorClick(bldg, floor) {
       if (!quickTapMode) {
         openFloorModal(bldg, floor);
         return;
       }
       const site = sites[activeSiteIdx];
+      const siteName = site.name;
       site.data[bldg] = site.data[bldg] || {};
       site.data[bldg][selectedTask] = site.data[bldg][selectedTask] || {};
       const cur = site.data[bldg][selectedTask][floor]?.status || 'none';
@@ -762,7 +851,10 @@
       }
       saveLocal();
       renderAll();
-      pushCellToCloud(site.name, bldg, selectedTask, floor, nextStatus, nextStatus === 'none' ? '' : today, '');
+      const ok = await pushCellToCloud(siteName, bldg, selectedTask, floor, nextStatus, nextStatus === 'none' ? '' : today, '');
+      if (ok) {
+        promoteSiteToFront(siteName);
+      }
     }
 
     function openFloorModal(bldg, floor) {
@@ -811,10 +903,11 @@
       }).join('');
     }
 
-    function cycleModalTask(task) {
+    async function cycleModalTask(task) {
       if (!activeFloorContext) return;
       const { bldg, floor } = activeFloorContext;
       const site = sites[activeSiteIdx];
+      const siteName = site.name;
       site.data[bldg] = site.data[bldg] || {};
       site.data[bldg][task] = site.data[bldg][task] || {};
 
@@ -834,7 +927,11 @@
       saveLocal();
       renderFloorModalTasks();
       renderAll();
-      pushCellToCloud(site.name, bldg, task, floor, nextStatus, nextStatus === 'none' ? '' : dateVal, nextStatus === 'none' ? '' : noteVal);
+      const ok = await pushCellToCloud(siteName, bldg, task, floor, nextStatus, nextStatus === 'none' ? '' : dateVal, nextStatus === 'none' ? '' : noteVal);
+      if (ok) {
+        promoteSiteToFront(siteName);
+        renderFloorModalTasks();
+      }
     }
 
     // 雲端設定 Modal
@@ -872,6 +969,7 @@
       const name = document.getElementById('newTaskNameInput').value.trim();
       if (!name) return;
       const site = sites[activeSiteIdx];
+      const siteName = site.name;
       if (!site.tasks.includes(name)) {
         site.tasks.push(name);
         saveLocal();
@@ -880,13 +978,22 @@
       document.getElementById('addTaskModal').classList.add('hidden');
       showToast(`✅ 已新增工項：${name}`);
 
+      let syncOk = true;
       if (gasUrl) {
-        await fetch(gasUrl, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'addTask', siteName: site.name, taskName: name })
-        });
+        try {
+          await fetch(gasUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'addTask', siteName, taskName: name })
+          });
+        } catch (err) {
+          syncOk = false;
+          updateSyncUI('error', '新增工項寫回雲端失敗，已暫存於手機');
+        }
+      }
+      if (syncOk) {
+        promoteSiteToFront(siteName);
       }
     }
 
@@ -1674,8 +1781,8 @@
       btnConfirm.classList.add('opacity-60');
 
       let appliedCount = 0;
-      let firstWrittenSiteIdx = -1;
-      let firstWrittenTask = '';
+      const writtenSiteNames = [];
+      let lastWrittenTask = '';
 
       try {
         // 先新增需要建立的新工項（取代試算表「補」欄）
@@ -1714,13 +1821,9 @@
                 date: fullLabel
               };
             }
-            if (firstWrittenSiteIdx < 0) {
-              firstWrittenSiteIdx = sIdx;
-              firstWrittenTask = item.task;
-            }
           }
 
-          await pushCellToCloud(
+          const ok = await pushCellToCloud(
             item.siteName,
             item.building,
             item.task,
@@ -1729,6 +1832,10 @@
             item.status === 'none' ? '' : dateVal,
             item.status === 'none' ? '' : noteVal
           );
+          if (ok && item.siteName) {
+            writtenSiteNames.push(item.siteName);
+            lastWrittenTask = item.task;
+          }
           appliedCount++;
 
           if (i < writeQueue.length - 1) {
@@ -1736,15 +1843,21 @@
           }
         }
 
-        if (firstWrittenSiteIdx >= 0) {
-          activeSiteIdx = firstWrittenSiteIdx;
-          if (firstWrittenTask && sites[activeSiteIdx].tasks.includes(firstWrittenTask)) {
-            selectedTask = firstWrittenTask;
-          }
+        // 依寫入順序逐一置頂，讓最後寫入的案場穩穩排在第一位
+        writtenSiteNames.forEach((sName, idx) => {
+          promoteSiteToFront(sName, {
+            switchToFront: idx === writtenSiteNames.length - 1,
+            render: false
+          });
+        });
+
+        if (lastWrittenTask && sites[activeSiteIdx]?.tasks?.includes(lastWrittenTask)) {
+          selectedTask = lastWrittenTask;
         }
 
         saveLocal();
         renderAll();
+        scrollSiteTabsToFront();
         aiIsWriting = false;
         closeAiConfirmModal();
         const extraMsg = tasksToCreate.length > 0 ? `（含新增 ${tasksToCreate.length} 項新工項）` : '';
@@ -2010,8 +2123,8 @@
       btnApprove.disabled = true;
       btnApprove.classList.add('opacity-60');
 
-      let firstSiteIdx = -1;
-      let firstTask = '';
+      const approvedSiteNames = [];
+      let lastApprovedTask = '';
 
       try {
         // 若工班填了「其他」新工項，先自動呼叫 addTask 建立欄位
@@ -2050,13 +2163,9 @@
             } else {
               site.data[r.building][r.task][r.floor] = { status: r.status, date: fullLabel };
             }
-            if (firstSiteIdx < 0) {
-              firstSiteIdx = sIdx;
-              firstTask = r.task;
-            }
           }
 
-          await pushCellToCloud(
+          const ok = await pushCellToCloud(
             r.siteName,
             r.building,
             r.task,
@@ -2065,6 +2174,10 @@
             r.status === 'none' ? '' : dateVal,
             r.status === 'none' ? '' : noteVal
           );
+          if (ok && r.siteName) {
+            approvedSiteNames.push(r.siteName);
+            lastApprovedTask = r.task;
+          }
 
           if (i < selected.length - 1) {
             await new Promise(res => setTimeout(res, 180));
@@ -2083,15 +2196,21 @@
         pendingReports = pendingReports.filter(r => !doneSet.has(r.rowNumber));
         updatePendingBadge();
 
-        if (firstSiteIdx >= 0) {
-          activeSiteIdx = firstSiteIdx;
-          if (firstTask && sites[activeSiteIdx].tasks.includes(firstTask)) {
-            selectedTask = firstTask;
-          }
+        // 依寫入順序置頂核准案場（最後寫入的排在第一位）並將分頁列捲回最左側
+        approvedSiteNames.forEach((sName, idx) => {
+          promoteSiteToFront(sName, {
+            switchToFront: idx === approvedSiteNames.length - 1,
+            render: false
+          });
+        });
+
+        if (lastApprovedTask && sites[activeSiteIdx]?.tasks?.includes(lastApprovedTask)) {
+          selectedTask = lastApprovedTask;
         }
 
         saveLocal();
         renderAll();
+        scrollSiteTabsToFront();
         pendingIsProcessing = false;
         closePendingModal();
 

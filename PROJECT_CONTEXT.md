@@ -17,7 +17,7 @@
 | `index.html` | 工務端主看板 SPA（立面色塊看板、待審核回報中心、AI 截圖辨識防呆清單、核准文字圖卡產生器） |
 | `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、可擴充多筆回報、記事本文字圖卡下載） |
 | `manifest.json` | PWA 應用程式設定檔（名稱、獨立全螢幕模式、直向鎖定、主題色與圖示） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v3`，納管 `index.html` 與 `report.html`） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v4`，納管 `index.html` 與 `report.html`） |
 | `icon.svg` | 512×512 向量應用程式圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
 
@@ -124,6 +124,16 @@
   - 透過 `prompt()` 輸入新工地名稱（提示需與試算表分頁名稱一致），以預設 `buildings: ['A棟', 'B棟']`、`floors: DEFAULT_FLOORS`、`tasks: [...DEFAULT_TASKS]` 建立新物件並自動切換至該分頁。
   - **注意**：目前 `addLocalSitePrompt()` 僅寫入本機 `localStorage`，**不會**發送請求建立遠端試算表分頁。
 
+### 3.4 最近更新案場自動置頂核心規格（不可遺漏）
+- **持久化排序記憶**：使用 `localStorage['site_tracker_recent_order']` 儲存案場名稱陣列（最新更新的案場在索引 `0`）。
+- **重新載入／雲端同步還原順序（`applyRecentSiteOrder`）**：頁面啟動與每次 `syncFromCloud()`（`getAll`）載入案場後，皆先依 `site_tracker_recent_order` 重排分頁；尚未出現在紀錄中的案場維持試算表原本順序排在後方。
+- **統一置頂函式（`promoteSiteToFront(siteName)`）**：將目標案場移至 `sites[0]`、更新 `site_tracker_recent_order`、即時重繪分頁列，並自動將 `#siteTabsContainer` 橫向捲動軸拉回最左側（`scrollLeft = 0`）。
+- **必須觸發置頂的四種寫入入口**：
+  1. **手動修改進度**：單點蓋章（`handleFloorClick`）與樓層詳情抽屜修改（`cycleModalTask`）寫回成功後。
+  2. **新增施工工項**：`confirmAddTask()` 新增並同步成功後。
+  3. **AI 截圖確認寫入**：`confirmApplyAiUpdates()` 寫入成功後，依寫入順序置頂（一次更新多案場時，最後寫入的排第一位）。
+  4. **工班待審核核准寫入**：`approveSelectedPendingReports()` 核准並寫入總表成功後，將核准案場置頂（最後寫入的排第一位）。
+
 ---
 
 ## 4. PWA 快取機制與離線資料保存
@@ -136,7 +146,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v3'`（納入 `./report.html`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v4'`（納入 `./report.html`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './manifest.json', './icon.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -152,6 +162,7 @@
 | :--- | :--- | :--- |
 | `facade_sites_v2` | 完整 `sites` 陣列的 JSON 字串 | 每次點擊更新格位、新增工項、新增案場、JSON 匯入、雲端同步成功時 |
 | `facade_gas_url` | Google Apps Script Web App 網址（`/exec`） | 雲端設定 Modal 儲存或清除連線時 |
+| `site_tracker_recent_order` | 最近更新案場名稱排序陣列（JSON） | 任一進度寫入／新增工項／AI 寫入／工班核准成功觸發 `promoteSiteToFront()` 時 |
 
 ---
 
@@ -334,9 +345,10 @@
    - **未經我確認，不得修改既有的 Apps Script API 網址與試算表欄位索引順序。**
    - 保持 `POST` 請求使用 `mode: 'no-cors'`（因 Google Apps Script Web App 跨網域 POST 預設不支援 CORS preflight；修改 headers 或 mode 需同步確認後端設定）。
    - 保持 `sw.js` 中對 `script.google.com` 與非 `GET` 請求不快取的排除條件。
-2. **本機快取相容性**：
-   - 若調整前端資料結構，須相容既有 `localStorage['facade_sites_v2']` 格式，避免更新後遺失工地現場尚未同步的本機紀錄。
-   - 若修改 `index.html`、`manifest.json` 或 `icon.svg` 且需強制客戶端更新快取，應同步遞增 `sw.js` 內的 `CACHE_NAME` 版本號。
+2. **本機快取相容性與核心體驗**：
+   - 若調整前端資料結構，須相容既有 `localStorage['facade_sites_v2']` 與 `localStorage['site_tracker_recent_order']` 格式，避免更新後遺失現場本機紀錄或最近更新置頂順序。
+   - 後續若再新增任何會寫入進度或工項的入口，**必須**呼叫 `promoteSiteToFront(siteName)` 維持最近更新案場自動置頂行為。
+   - 若修改 `index.html`、`report.html`、`manifest.json` 或 `icon.svg` 且需強制客戶端更新快取，應同步遞增 `sw.js` 內的 `CACHE_NAME` 版本號。
 3. **潛在邊界與細節提醒**：
    - `index.html` 中按鈕事件目前採內嵌字串拼接（如 `onclick="selectTask('${t}')"`），後續若工項或棟別名稱可能包含單引號/特殊字元，建議改為 `data-*` 屬性搭配事件委派以防 HTML 屬性跳脫問題。
    - 因 `POST` 使用 `no-cors`，瀏覽器無法讀取回應內容判斷遠端寫入是否成功；目前採樂觀更新（先寫本機再非同步推雲端），未來若要強化離線重送佇列（Retry Queue），應沿用相同的 `updateCell` / `addTask` payload 格式。
