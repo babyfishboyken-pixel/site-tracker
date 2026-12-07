@@ -19,7 +19,7 @@
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v9`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v10`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -123,9 +123,9 @@
   2. 以雲端回傳的 `json.sites` 覆蓋 `sites`。
   3. 以名稱比對找回原本案場索引（`sites.findIndex(s => s.name === prevName)`），若不存在則切回 `0`。
   4. 同樣檢查並回退 `selectedTask` 後重繪。
-- **本機新增案場（`addLocalSitePrompt()`）**：
-  - 透過 `prompt()` 輸入新工地名稱（提示需與試算表分頁名稱一致），以預設 `buildings: ['A棟', 'B棟']`、`floors: DEFAULT_FLOORS`、`tasks: [...DEFAULT_TASKS]` 建立新物件並自動切換至該分頁。
-  - **注意**：目前 `addLocalSitePrompt()` 僅寫入本機 `localStorage`，**不會**發送請求建立遠端試算表分頁。
+- **動態新增案場（`openCreateSiteModal()` → `createSite`）**：
+  - 於 `⚙️ 系統管理` 開啟動態新增案場彈窗，可自訂案場名稱、總棟數（1～8 棟）、各棟獨立名稱／地上總樓層數／特殊層（`隔層`、`R`、`R2`）及複選施工工項（自動彙整所有案場不重複工項並支援新增自訂工項）。
+  - 送出後呼叫後端 `createSite` 動態建立相容 `parseSiteSheet(sheet)` 的試算表分頁，成功後重新同步並自動呼叫 `promoteSiteToFront(siteName)` 置頂切換。
 
 ### 3.4 最近更新案場自動置頂核心規格（不可遺漏）
 - **持久化排序記憶**：使用 `localStorage['site_tracker_recent_order']` 儲存案場名稱陣列（最新更新的案場在索引 `0`）。
@@ -149,7 +149,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v9'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v10'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -342,8 +342,10 @@
   - **嚴格「100% 網路成功才結案」防呆**：寫入迴圈中任一格重試 2 次仍因網路錯誤或逾時失敗時，**立刻中止迴圈且絕不呼叫 `resolveWorkerReport` 消單**，保留該筆為待審核狀態並跳出明確提示視窗告知已寫入前 X 格、待訊號穩定再重按核准補齊；若全部網路請求皆成功、僅極少數儲存格回傳 `not_found`，則照常結案避免卡死，並跳出提醒清單列出未找到的樓層／工項供手動確認。
   - **待審核偵測新工項與一鍵自動新增**：審核卡片自動比對工班填寫的工項與案場既有 `tasks`，遇總表尚未建立的工項時標示 `⚠️ 總表尚未建立此工項`，預設勾選 `➕ 自動新增此工項（取代「補」欄）並寫入總表`（同時提供「對應至既有工項」下拉或取消勾選略過）；核准時針對同案場相同新工項僅呼叫一次 `addTask`（含重試）並即時更新前端快取與預覽圖卡，成功後再接續寫入各樓層 `updateCell`，最後觸發 `promoteSiteToFront()` 案場置頂並跳出正式核准圖卡視窗。
 
-### 5.8 案場與工項管理 API（`renameSite` / `archiveSite` / `renameTask` / `deleteTask`）
+### 5.8 案場與工項管理 API（`createSite` / `renameSite` / `archiveSite` / `renameTask` / `deleteTask`）
 - **統一請求方式**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`、`redirect: 'follow'`，透過 `postGasJsonWithRetry` 讀取回應 JSON）。
+- **動態新增工地案場（`createSite`）**：`{ action: "createSite", siteName, buildings: [{ name, maxFloor, hasMezzanine, hasR, hasR2, floors }], tasks: [...] }`
+  - 後端檢查 `siteName` 與 `'[已完工] ' + siteName` 未重複後建立新工作表，依既定 `parseSiteSheet(sheet)` 格式寫入第 1 列總表標題、各棟標題列、樓層表頭列（`'項目'` + `'1'` + 選配 `'隔層'` + `'2'..maxFloor` + 選配 `'R'`/`'R2'`）、工項列＋每棟 3 列 `'補'` 預留欄、棟間空列、框線與凍結第一欄；建立成功後前端重新拉取並置頂切換。
 - **修改案場名稱（`renameSite`）**：`{ action: "renameSite", oldName, newName }`
   - 後端檢查新名稱未重複後呼叫 `sheet.setName(newName)`；若存在 `工班回報待審核` 分頁，同步將 `審核狀態 === '待審核'` 且 `案場 === oldName` 的列更新為 `newName`。前端同步更新 `sites`、`site_tracker_recent_order` 與記憶體待審核卡片。
 - **封存完工案場（`archiveSite`）**：`{ action: "archiveSite", siteName }`

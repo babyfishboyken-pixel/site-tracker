@@ -248,8 +248,8 @@
         <span>📂 從 JSON 備份檔還原</span><span>→</span>
         <input type="file" accept=".json" onchange="importJsonBackup(event)" class="hidden" />
       </label>
-      <button onclick="addLocalSitePrompt()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-left text-xs font-semibold text-emerald-400 flex items-center justify-between">
-        <span>＋ 新增工地案場分頁</span><span>→</span>
+      <button onclick="openCreateSiteModal()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-left text-xs font-semibold text-emerald-400 flex items-center justify-between">
+        <span>＋ 新增工地案場（自訂棟數／樓層／工項）</span><span>→</span>
       </button>
       <button onclick="copyWorkerReportLink()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-left text-xs font-semibold text-sky-300 flex items-center justify-between">
         <span>👷 複製工班專用回報連結（report.html）</span><span>→</span>
@@ -389,6 +389,85 @@
         </div>
         <button onclick="closeApprovedCardModal()" class="w-full px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">
           完成關閉
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 動態新增工地案場 Modal（自訂總棟數、各棟獨立樓層、工項複選） -->
+  <div id="createSiteModal" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-emerald-500/40 w-full max-w-2xl rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col shadow-2xl">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-extrabold text-white">🏗️ 新增工地案場（動態建表）</h3>
+          <p class="text-[11px] text-slate-400 mt-0.5">自訂總棟數、各棟獨立樓層與施工工項，自動於試算表建立對應結構</p>
+        </div>
+        <button onclick="closeCreateSiteModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0">✕</button>
+      </div>
+
+      <div class="p-4 overflow-y-auto space-y-4 flex-1">
+        <!-- 1. 案場名稱 -->
+        <div class="space-y-1.5">
+          <label for="createSiteNameInput" class="block text-xs font-bold text-slate-300">
+            1. 案場名稱 <span class="text-red-400">*</span>
+          </label>
+          <input type="text" id="createSiteNameInput" placeholder="請輸入新工地案場名稱（例如：櫻花新案）"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-400 focus:outline-none text-sm font-bold text-white" />
+        </div>
+
+        <!-- 2. 總棟數快選與各棟獨立樓層設定 -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-bold text-slate-300">2. 總棟數與各棟獨立樓層 <span class="text-red-400">*</span></label>
+            <span id="createSiteBldgCountLabel" class="text-[11px] font-bold text-emerald-400">目前：1 棟</span>
+          </div>
+          <div id="createSiteBldgCountBtns" class="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+            <!-- 動態生成 1~8 棟快選按鈕 -->
+          </div>
+          <div id="createSiteBuildingsList" class="space-y-2 pt-1">
+            <!-- 動態生成各棟設定列 -->
+          </div>
+        </div>
+
+        <!-- 3. 施工工項多選清單 + 自訂工項 -->
+        <div class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-xs font-bold text-slate-300">
+              3. 施工工項清單 <span class="text-red-400">*</span>
+              <span id="createSiteTaskCountLabel" class="ml-1.5 text-[11px] text-sky-400 font-semibold"></span>
+            </label>
+            <div class="flex items-center gap-1.5 text-[11px]">
+              <button type="button" onclick="toggleAllCreateSiteTasks(true)"
+                class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold">全選</button>
+              <button type="button" onclick="toggleAllCreateSiteTasks(false)"
+                class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold">全不選</button>
+            </div>
+          </div>
+
+          <div id="createSiteTasksGrid" class="flex flex-wrap gap-1.5">
+            <!-- 動態生成可複選工項標籤按鈕 -->
+          </div>
+
+          <div class="flex items-center gap-2 pt-1">
+            <input type="text" id="createSiteCustomTaskInput" placeholder="＋ 新增自訂工項（輸入後點加入或按 Enter）"
+              onkeydown="if (event.key === 'Enter') { event.preventDefault(); addCustomTaskToCreateSite(); }"
+              class="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-xs text-white" />
+            <button type="button" onclick="addCustomTaskToCreateSite()"
+              class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white shrink-0">
+              ＋ 加入
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-4 py-3 border-t border-slate-800 bg-slate-900/95 flex items-center justify-end gap-2 rounded-b-2xl">
+        <button type="button" onclick="closeCreateSiteModal()" id="btnCancelCreateSite"
+          class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">
+          取消
+        </button>
+        <button type="button" onclick="confirmCreateSite()" id="btnConfirmCreateSite"
+          class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-extrabold text-white shadow flex items-center gap-1.5">
+          <span>🏗️</span><span id="btnConfirmCreateSiteLabel">建立工地案場</span>
         </button>
       </div>
     </div>
@@ -1582,21 +1661,402 @@
       };
       reader.readAsText(file);
     }
-    function addLocalSitePrompt() {
-      const name = prompt('請輸入新工地名稱（建議與試算表分頁名稱一致）：');
-      if (!name || !name.trim()) return;
-      sites.push({
-        name: name.trim(),
-        buildings: ['A棟', 'B棟'],
-        floors: DEFAULT_FLOORS,
-        tasks: [...DEFAULT_TASKS],
-        data: { 'A棟': {}, 'B棟': {} }
+    // ==========================================
+    // 動態新增工地案場（自訂總棟數、各棟獨立樓層、工項複選）
+    // ==========================================
+    let createSiteState = {
+      buildingCount: 1,
+      buildings: [],
+      taskPool: [],
+      selectedTasks: []
+    };
+    let createSiteIsSubmitting = false;
+
+    function buildFloorsForBuildingConfig(b) {
+      const maxF = Math.max(1, Math.min(99, parseInt(b.maxFloor, 10) || 1));
+      const list = ['1'];
+      if (b.hasMezzanine) list.push('隔層');
+      for (let f = 2; f <= maxF; f++) {
+        list.push(String(f));
+      }
+      if (b.hasR) list.push('R');
+      if (b.hasR2) list.push('R2');
+      return list;
+    }
+
+    function collectUniqueTasksAcrossAllSites() {
+      const pool = [];
+      const seen = new Set();
+      sites.forEach(s => {
+        (s?.tasks || []).forEach(t => {
+          const clean = String(t || '').trim();
+          if (clean && clean !== '補' && !seen.has(clean)) {
+            seen.add(clean);
+            pool.push(clean);
+          }
+        });
       });
-      activeSiteIdx = sites.length - 1;
-      saveLocal();
-      renderAll();
+      if (pool.length === 0) {
+        DEFAULT_TASKS.forEach(t => {
+          if (!seen.has(t)) {
+            seen.add(t);
+            pool.push(t);
+          }
+        });
+      }
+      return pool;
+    }
+
+    function makeDefaultBuildingConfig(idx) {
+      const letter = String.fromCharCode(65 + idx);
+      return {
+        name: `${letter}棟`,
+        maxFloor: 15,
+        hasMezzanine: false,
+        hasR: true,
+        hasR2: false
+      };
+    }
+
+    function openCreateSiteModal() {
       document.getElementById('menuModal').classList.add('hidden');
-      showToast(`✅ 已新增工地：${name.trim()}`);
+      const pool = collectUniqueTasksAcrossAllSites();
+      createSiteState = {
+        buildingCount: 1,
+        buildings: [makeDefaultBuildingConfig(0)],
+        taskPool: pool,
+        selectedTasks: [...pool] // 預設全選
+      };
+      document.getElementById('createSiteNameInput').value = '';
+      document.getElementById('createSiteCustomTaskInput').value = '';
+      renderCreateSiteModal();
+      document.getElementById('createSiteModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('createSiteNameInput').focus(), 60);
+    }
+
+    function addLocalSitePrompt() {
+      openCreateSiteModal();
+    }
+
+    function closeCreateSiteModal() {
+      if (createSiteIsSubmitting) return;
+      document.getElementById('createSiteModal').classList.add('hidden');
+    }
+
+    function setCreateSiteBuildingCount(count) {
+      const n = Math.max(1, Math.min(8, parseInt(count, 10) || 1));
+      createSiteState.buildingCount = n;
+      while (createSiteState.buildings.length < n) {
+        createSiteState.buildings.push(makeDefaultBuildingConfig(createSiteState.buildings.length));
+      }
+      if (createSiteState.buildings.length > n) {
+        createSiteState.buildings = createSiteState.buildings.slice(0, n);
+      }
+      renderCreateSiteModal();
+    }
+
+    function updateCreateSiteBuilding(idx, field, value) {
+      const b = createSiteState.buildings[idx];
+      if (!b) return;
+      if (field === 'maxFloor') {
+        b.maxFloor = value;
+        const previewEl = document.getElementById(`createSiteBldgPreview_${idx}`);
+        if (previewEl) {
+          const floors = buildFloorsForBuildingConfig(b);
+          previewEl.textContent = formatBuildingFloorPreviewText(b, floors.length);
+        }
+        return;
+      }
+      if (field === 'name') {
+        b.name = value;
+        return;
+      }
+      b[field] = Boolean(value);
+      renderCreateSiteBuildingsOnly();
+    }
+
+    function formatBuildingFloorPreviewText(b, totalCount) {
+      const maxF = Math.max(1, Math.min(99, parseInt(b.maxFloor, 10) || 1));
+      const parts = [];
+      if (b.hasMezzanine) {
+        parts.push('1F、隔層' + (maxF >= 2 ? `、2~${maxF}F` : ''));
+      } else {
+        parts.push(maxF >= 2 ? `1~${maxF}F` : '1F');
+      }
+      if (b.hasR) parts.push('R');
+      if (b.hasR2) parts.push('R2');
+      return `${parts.join('、')}（共 ${totalCount} 層）`;
+    }
+
+    function renderCreateSiteBuildingsOnly() {
+      document.getElementById('createSiteBldgCountLabel').textContent = `目前：${createSiteState.buildingCount} 棟`;
+      const btnContainer = document.getElementById('createSiteBldgCountBtns');
+      btnContainer.innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map(n => {
+        const active = n === createSiteState.buildingCount;
+        return `
+          <button type="button" onclick="setCreateSiteBuildingCount(${n})"
+            class="py-2 rounded-xl border text-xs font-extrabold transition ${
+              active
+                ? 'bg-emerald-500 border-emerald-300 text-slate-950 shadow'
+                : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+            }">
+            ${n} 棟
+          </button>
+        `;
+      }).join('');
+
+      const listEl = document.getElementById('createSiteBuildingsList');
+      listEl.innerHTML = createSiteState.buildings.map((b, idx) => {
+        const floors = buildFloorsForBuildingConfig(b);
+        return `
+          <div class="rounded-xl bg-slate-950/90 border border-slate-800 p-3 space-y-2 text-xs">
+            <div class="grid grid-cols-12 gap-2 items-center">
+              <div class="col-span-5 sm:col-span-4">
+                <label class="block text-[10px] text-slate-400 mb-0.5">棟別名稱</label>
+                <input type="text" value="${escapeHtml(b.name)}"
+                  oninput="updateCreateSiteBuilding(${idx}, 'name', this.value)"
+                  placeholder="如 A棟"
+                  class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-bold" />
+              </div>
+              <div class="col-span-7 sm:col-span-4">
+                <label class="block text-[10px] text-slate-400 mb-0.5">地上總樓層數（1～99）</label>
+                <div class="flex items-center gap-1.5">
+                  <input type="number" min="1" max="99" value="${escapeHtml(b.maxFloor)}"
+                    oninput="updateCreateSiteBuilding(${idx}, 'maxFloor', this.value)"
+                    class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-bold text-center" />
+                  <span class="text-slate-400 shrink-0">樓</span>
+                </div>
+              </div>
+              <div class="col-span-12 sm:col-span-4">
+                <label class="block text-[10px] text-slate-400 mb-1">頂樓／特殊層</label>
+                <div class="flex items-center gap-3 text-xs">
+                  <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200 font-semibold">
+                    <input type="checkbox" ${b.hasMezzanine ? 'checked' : ''}
+                      onchange="updateCreateSiteBuilding(${idx}, 'hasMezzanine', this.checked)"
+                      class="w-3.5 h-3.5 accent-emerald-500 rounded" />
+                    <span>隔層</span>
+                  </label>
+                  <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200 font-semibold">
+                    <input type="checkbox" ${b.hasR ? 'checked' : ''}
+                      onchange="updateCreateSiteBuilding(${idx}, 'hasR', this.checked)"
+                      class="w-3.5 h-3.5 accent-emerald-500 rounded" />
+                    <span>R</span>
+                  </label>
+                  <label class="inline-flex items-center gap-1 cursor-pointer text-slate-200 font-semibold">
+                    <input type="checkbox" ${b.hasR2 ? 'checked' : ''}
+                      onchange="updateCreateSiteBuilding(${idx}, 'hasR2', this.checked)"
+                      class="w-3.5 h-3.5 accent-emerald-500 rounded" />
+                    <span>R2</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+            <div class="text-[11px] text-emerald-400/90">
+              樓層預覽：<span id="createSiteBldgPreview_${idx}">${escapeHtml(formatBuildingFloorPreviewText(b, floors.length))}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderCreateSiteTasksOnly() {
+      const selSet = new Set(createSiteState.selectedTasks);
+      document.getElementById('createSiteTaskCountLabel').textContent =
+        `已選 ${createSiteState.selectedTasks.length} / ${createSiteState.taskPool.length} 項`;
+
+      const grid = document.getElementById('createSiteTasksGrid');
+      grid.innerHTML = createSiteState.taskPool.map((t, idx) => {
+        const active = selSet.has(t);
+        return `
+          <button type="button" onclick="toggleCreateSiteTask(${idx})"
+            class="px-2.5 py-1.5 rounded-full border text-xs font-bold transition ${
+              active
+                ? 'bg-sky-500 border-sky-300 text-slate-950 shadow-sm'
+                : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
+            }">
+            ${active ? '✓ ' : ''}${escapeHtml(t)}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderCreateSiteModal() {
+      renderCreateSiteBuildingsOnly();
+      renderCreateSiteTasksOnly();
+    }
+
+    function toggleCreateSiteTask(taskIdx) {
+      const taskName = createSiteState.taskPool[taskIdx];
+      if (!taskName) return;
+      const pos = createSiteState.selectedTasks.indexOf(taskName);
+      if (pos >= 0) {
+        createSiteState.selectedTasks.splice(pos, 1);
+      } else {
+        createSiteState.selectedTasks.push(taskName);
+      }
+      renderCreateSiteTasksOnly();
+    }
+
+    function toggleAllCreateSiteTasks(selectAll) {
+      createSiteState.selectedTasks = selectAll ? [...createSiteState.taskPool] : [];
+      renderCreateSiteTasksOnly();
+    }
+
+    function addCustomTaskToCreateSite() {
+      const input = document.getElementById('createSiteCustomTaskInput');
+      const raw = input.value.trim();
+      if (!raw) return;
+      const items = raw.split(/[、,，]+/).map(s => s.trim()).filter(Boolean);
+      let addedCount = 0;
+      items.forEach(name => {
+        if (name === '補') return;
+        if (!createSiteState.taskPool.includes(name)) {
+          createSiteState.taskPool.push(name);
+          addedCount++;
+        }
+        if (!createSiteState.selectedTasks.includes(name)) {
+          createSiteState.selectedTasks.push(name);
+        }
+      });
+      input.value = '';
+      renderCreateSiteTasksOnly();
+      if (addedCount > 0) {
+        showToast(`✅ 已加入並勾選自訂工項`);
+      }
+    }
+
+    async function confirmCreateSite() {
+      if (createSiteIsSubmitting) return;
+      const siteName = document.getElementById('createSiteNameInput').value.trim();
+      if (!siteName) {
+        showToast('⚠️ 請輸入案場名稱');
+        document.getElementById('createSiteNameInput').focus();
+        return;
+      }
+      if (siteName.startsWith('[已完工]') || siteName === '工班回報待審核' || siteName === '標準工地範本') {
+        showToast('⚠️ 案場名稱不可使用系統保留名稱');
+        return;
+      }
+      if (sites.some(s => s.name === siteName)) {
+        showToast(`⚠️ 案場「${siteName}」已存在，請輸入其他名稱`);
+        return;
+      }
+
+      const buildingsPayload = [];
+      const seenBldg = new Set();
+      for (let i = 0; i < createSiteState.buildings.length; i++) {
+        const b = createSiteState.buildings[i];
+        const bName = String(b.name || '').trim();
+        const maxFloor = parseInt(b.maxFloor, 10);
+        if (!bName) {
+          showToast(`⚠️ 第 ${i + 1} 棟名稱不可為空`);
+          return;
+        }
+        if (seenBldg.has(bName)) {
+          showToast(`⚠️ 棟別名稱「${bName}」重複，請修改`);
+          return;
+        }
+        if (isNaN(maxFloor) || maxFloor < 1 || maxFloor > 99) {
+          showToast(`⚠️ 「${bName}」地上總樓層請輸入 1～99 之間的數字`);
+          return;
+        }
+        seenBldg.add(bName);
+        buildingsPayload.push({
+          name: bName,
+          maxFloor,
+          hasMezzanine: Boolean(b.hasMezzanine),
+          hasR: Boolean(b.hasR),
+          hasR2: Boolean(b.hasR2),
+          floors: buildFloorsForBuildingConfig(b)
+        });
+      }
+
+      // 依 taskPool 順序保留已勾選的工項
+      const selectedSet = new Set(createSiteState.selectedTasks);
+      const tasksPayload = createSiteState.taskPool.filter(t => selectedSet.has(t));
+      if (tasksPayload.length === 0) {
+        showToast('⚠️ 請至少勾選一項施工工項');
+        return;
+      }
+
+      createSiteIsSubmitting = true;
+      const btnConfirm = document.getElementById('btnConfirmCreateSite');
+      const btnCancel = document.getElementById('btnCancelCreateSite');
+      const btnLabel = document.getElementById('btnConfirmCreateSiteLabel');
+      btnConfirm.disabled = true;
+      btnCancel.disabled = true;
+      btnConfirm.classList.add('opacity-70');
+      btnLabel.textContent = '建立試算表分頁中...';
+
+      try {
+        if (gasUrl) {
+          const res = await postGasJsonWithRetry(
+            {
+              action: 'createSite',
+              siteName,
+              buildings: buildingsPayload,
+              tasks: tasksPayload
+            },
+            {
+              timeoutMs: 15000,
+              maxRetries: 1,
+              retryDelayMs: 1000,
+              onRetry: () => { btnLabel.textContent = '訊號不穩，重試建立中...'; }
+            }
+          );
+
+          if (!res.networkOk) {
+            throw new Error('連線逾時或網路不穩，建立案場失敗');
+          }
+          if (res.data && res.data.status !== 'ok') {
+            throw new Error(res.data.message || '試算表建立案場失敗');
+          }
+
+          btnLabel.textContent = '同步最新案場資料...';
+          // 重新自 Google 試算表載入最新結構，再將新案場置頂並切換檢視
+          await syncFromCloud();
+          promoteSiteToFront(siteName, { switchToFront: true, render: false });
+          if (sites[0] && sites[0].tasks.length > 0 && !sites[0].tasks.includes(selectedTask)) {
+            selectedTask = sites[0].tasks[0];
+          }
+          saveLocal();
+          renderAll();
+          scrollSiteTabsToFront();
+        } else {
+          // 離線本機模式降級建立
+          const longestFloors = buildingsPayload.reduce(
+            (acc, b) => (b.floors.length > acc.length ? b.floors : acc),
+            buildingsPayload[0].floors
+          );
+          const dataObj = {};
+          buildingsPayload.forEach(b => { dataObj[b.name] = {}; });
+          sites.push({
+            name: siteName,
+            buildings: buildingsPayload.map(b => b.name),
+            floors: [...longestFloors],
+            tasks: [...tasksPayload],
+            data: dataObj
+          });
+          promoteSiteToFront(siteName, { switchToFront: true, render: false });
+          selectedTask = tasksPayload[0] || selectedTask;
+          saveLocal();
+          renderAll();
+          scrollSiteTabsToFront();
+        }
+
+        createSiteIsSubmitting = false;
+        closeCreateSiteModal();
+        showToast(`✅ 已成功建立案場「${siteName}」並移至最前面`);
+      } catch (err) {
+        console.error(err);
+        showToast(`❌ ${err.message || '建立案場失敗'}`);
+      } finally {
+        createSiteIsSubmitting = false;
+        btnConfirm.disabled = false;
+        btnCancel.disabled = false;
+        btnConfirm.classList.remove('opacity-70');
+        btnLabel.textContent = '建立工地案場';
+      }
     }
 
     // ==========================================
