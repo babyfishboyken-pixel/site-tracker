@@ -61,18 +61,6 @@
   <!-- 主內容區 -->
   <main class="flex-1 max-w-2xl w-full mx-auto px-3 py-4 space-y-4">
 
-    <!-- 尚未設定 API 網址提示條 -->
-    <div id="noApiBanner" class="hidden rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-2.5">
-      <div class="text-sm font-bold text-amber-300">⚠️ 尚未設定工地連線網址</div>
-      <p class="text-xs text-slate-300 leading-relaxed">
-        首次使用請先貼上工務提供的 Google Apps Script 連線網址（設定一次後手機會自動記住）。
-      </p>
-      <button onclick="openApiConfigModal()"
-        class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold">
-        立即設定連線網址
-      </button>
-    </div>
-
     <!-- 填寫表單容器 -->
     <div id="reportFormView" class="space-y-4">
 
@@ -240,10 +228,13 @@
 
     const EXCLUDED_SHEET_EXACT = ['標準工地範本', '工班回報待審核'];
 
+    // 經使用者確認內建之預設 Google Apps Script 正式部署網址（工班免手動設定即可自動連線）
+    const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbwDW-ZZNNl2BjDWyZn6wk-basrW1D1lafZLmrVNIP9TgDvCE-A0z_-rXHqaNGeutiaCMQ/exec';
+
     // ==========================================
     // 狀態管理與 localStorage 記憶
     // ==========================================
-    let gasUrl = localStorage.getItem('facade_gas_url') || '';
+    let gasUrl = localStorage.getItem('facade_gas_url') || DEFAULT_GAS_URL;
     let availableSites = []; // 僅存 { name, buildings, floors, tasks }，嚴格不存進度與備註
     let blocks = [];
     let nextBlockId = 1;
@@ -402,15 +393,11 @@
     // ==========================================
     async function loadSitesFromCloud(manual = false) {
       const subtitle = document.getElementById('connSubtitle');
-      const noApiBanner = document.getElementById('noApiBanner');
-
       if (!gasUrl) {
-        noApiBanner.classList.remove('hidden');
-        subtitle.textContent = '尚未設定連線網址（請點右上角 ⚙️ 設定）';
-        return;
+        gasUrl = DEFAULT_GAS_URL;
       }
-      noApiBanner.classList.add('hidden');
-      subtitle.textContent = '正在同步最新案場與工項清單...';
+      subtitle.className = 'text-[11px] text-slate-400 truncate';
+      subtitle.textContent = '已連線，正在載入最新案場與工項清單...';
 
       try {
         // 優先呼叫隱私隔離版 getWorkerSites，若後端尚未更新則自動降級 getAll 並於前端剝離進度資料
@@ -438,7 +425,8 @@
             localStorage.setItem('worker_sites_structure_v1', JSON.stringify(availableSites));
             syncBlocksWithAvailableSites();
             renderBlocks();
-            subtitle.textContent = `已連線（共 ${availableSites.length} 個案場，送出後由工務審核）`;
+            subtitle.className = 'text-[11px] text-emerald-400 truncate font-medium';
+            subtitle.textContent = `● 已連線（共 ${availableSites.length} 個工地案場）`;
             if (manual) showToast('✅ 已更新最新案場與工項清單');
             return;
           }
