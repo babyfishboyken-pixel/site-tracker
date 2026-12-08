@@ -984,6 +984,33 @@
     </div>
   </div>
 
+  <!-- 超過 6 小時舊暫存確認 Modal -->
+  <div id="staleQueueConfirmModal" class="fixed inset-0 z-[65] hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-amber-400/70 w-full max-w-md rounded-2xl p-5 shadow-2xl space-y-3.5">
+      <div class="flex items-start gap-2.5">
+        <span class="text-xl leading-none mt-0.5">⏳</span>
+        <div class="min-w-0">
+          <h3 class="text-base font-extrabold text-amber-300">偵測到先前未上傳的離線暫存</h3>
+          <p id="staleQueueConfirmMessage" class="text-xs sm:text-sm text-slate-200 leading-relaxed mt-1"></p>
+        </div>
+      </div>
+      <div id="staleQueueConfirmDetail" class="rounded-xl bg-slate-950/90 border border-slate-800 px-3.5 py-2.5 text-xs text-slate-300 space-y-1"></div>
+      <div class="rounded-xl bg-amber-500/10 border border-amber-400/40 px-3 py-2 text-[11px] text-amber-200 leading-relaxed">
+        提醒：若選擇「捨棄舊暫存」，系統將清除本機舊佇列並立即從 Google 試算表重新同步最新進度。
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button type="button" onclick="confirmDiscardStaleOfflineQueue()"
+          class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-red-300">
+          🗑️ 捨棄舊暫存
+        </button>
+        <button type="button" onclick="confirmResumeStaleOfflineQueue()"
+          class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-extrabold text-white shadow">
+          🚀 立即補傳
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- 底部浮動提示 Toast -->
   <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2 rounded-full bg-slate-800 border border-slate-600 text-xs font-semibold text-white shadow-xl"></div>
 
@@ -1228,22 +1255,95 @@
     }
 
     // ==========================================
-    // 前端背景寫入佇列（樂觀更新 + 600ms 同格防抖抵銷 + Max Concurrency 2 + 自動重試 3 次與失敗還原）
+    // 統一斷網持久化背景寫入佇列（localStorage 持久化 + updateCell 600ms 防抖抵銷 + resolveWorkerReport 順序鎖定）
+    // - 僅有 updateCell：Max Concurrency = 2
+    // - 含有 resolveWorkerReport：自動降為 Concurrency = 1 嚴格依序寫入，防止後發先至覆蓋
+    // - 超過 6 小時舊暫存：重開時不自動補傳，跳出確認視窗交由使用者決定
     // ==========================================
+    const OFFLINE_QUEUE_KEY = 'site_tracker_offline_queue_v1';
+    const OFFLINE_QUEUE_STALE_MS = 6 * 60 * 60 * 1000; // 6 小時
     const WRITE_DEBOUNCE_MS = 600;
     const WRITE_MAX_CONCURRENCY = 2;
     const WRITE_MAX_RETRIES = 3;
     const WRITE_RETRY_DELAY_MS = 1500;
 
-    // key: `${siteName}|${building}|${floor}|${task}`
-    const pendingWriteMap = new Map();
-    const readyWriteQueue = [];
+    let unifiedQueue = []; // 嚴格 FIFO 陣列：存放 { type: 'updateCell' | 'resolveWorkerReport', ... }
     let activeWriteWorkers = 0;
     let writeFailureMessages = [];
     const pendingPromoteSites = new Set();
+    let offlineQueuePausedForConfirm = false;
+    let queueIdCounter = 0;
+
+    function nextQueueTaskId(prefix) {
+      queueIdCounter++;
+      return `${prefix}_${Date.now()}_${queueIdCounter}_${Math.random().toString(36).slice(2, 6)}`;
+    }
 
     function hasPendingCloudWrites() {
-      return pendingWriteMap.size > 0 || activeWriteWorkers > 0;
+      return unifiedQueue.length > 0 || activeWriteWorkers > 0;
+    }
+
+    function getPendingQueueTotalCount() {
+      return unifiedQueue.length;
+    }
+
+    function isDeviceOnline() {
+      return typeof navigator === 'undefined' || navigator.onLine !== false;
+    }
+
+    function saveOfflineQueue() {
+      try {
+        if (!Array.isArray(unifiedQueue) || unifiedQueue.length === 0) {
+          localStorage.removeItem(OFFLINE_QUEUE_KEY);
+          return;
+        }
+        const serializable = unifiedQueue.map(item => {
+          if (item.type === 'updateCell') {
+            return {
+              id: item.id,
+              type: 'updateCell',
+              key: item.key,
+              siteName: item.siteName,
+              building: item.building,
+              floor: item.floor,
+              task: item.task,
+              baseline: item.baseline,
+              target: item.target,
+              createdAt: item.createdAt,
+              updatedAt: item.updatedAt
+            };
+          }
+          return {
+            id: item.id,
+            type: 'resolveWorkerReport',
+            reportId: item.reportId,
+            decision: item.decision,
+            groupSnapshot: item.groupSnapshot,
+            effectiveRows: item.effectiveRows || [],
+            tasksToCreate: item.tasksToCreate || [],
+            cellBaselines: item.cellBaselines || [],
+            createdAt: item.createdAt,
+            updatedAt: item.updatedAt
+          };
+        });
+        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(serializable));
+      } catch (e) {
+        console.warn('saveOfflineQueue failed:', e);
+      }
+    }
+
+    function getQueuedReportMatchSets() {
+      const reportIds = new Set();
+      const rowNumbers = new Set();
+      unifiedQueue.forEach(item => {
+        if (item.type !== 'resolveWorkerReport') return;
+        if (item.reportId) reportIds.add(item.reportId);
+        const rows = item.groupSnapshot?.allRowNumbers;
+        if (Array.isArray(rows)) {
+          rows.forEach(rn => rowNumbers.add(String(rn)));
+        }
+      });
+      return { reportIds, rowNumbers };
     }
 
     function normalizeCellSnapshot(rec) {
@@ -1285,17 +1385,31 @@
     }
 
     function updateBackgroundWriteStatusUI() {
-      const remaining = pendingWriteMap.size;
+      const remaining = getPendingQueueTotalCount();
       if (remaining > 0) {
+        if (offlineQueuePausedForConfirm) {
+          updateSyncUI('offline', `⏸️ 舊離線暫存待確認（剩 ${remaining} 筆）`);
+          return;
+        }
+        if (!isDeviceOnline() || !gasUrl) {
+          updateSyncUI('offline', `📴 離線暫存中（剩 ${remaining} 筆）`);
+          return;
+        }
         updateSyncUI('syncing', `☁️ 背景寫入中（剩 ${remaining} 筆）...`);
         return;
       }
+
       if (pendingPromoteSites.size > 0) {
         const names = [...pendingPromoteSites];
         pendingPromoteSites.clear();
         names.forEach(n => promoteSiteToFront(n, { switchToFront: false, render: true }));
       }
+
       if (gasUrl) {
+        if (!isDeviceOnline()) {
+          updateSyncUI('offline', '📴 離線模式（本機快取）');
+          return;
+        }
         const now = new Date();
         const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
         updateSyncUI('connected', `🟢 已連線 Google 試算表（${timeStr}）`);
@@ -1323,7 +1437,19 @@
       if (banner) banner.classList.add('hidden');
     }
 
-    function scheduleEntryDebounce(entry, delayMs) {
+    function removeQueueTaskById(taskId) {
+      const idx = unifiedQueue.findIndex(item => item.id === taskId);
+      if (idx >= 0) {
+        const [removed] = unifiedQueue.splice(idx, 1);
+        if (removed && removed.timerId) {
+          clearTimeout(removed.timerId);
+          removed.timerId = null;
+        }
+      }
+      saveOfflineQueue();
+    }
+
+    function scheduleCellEntryDebounce(entry, delayMs) {
       if (entry.timerId) {
         clearTimeout(entry.timerId);
         entry.timerId = null;
@@ -1331,32 +1457,56 @@
       entry.state = 'debouncing';
       entry.timerId = setTimeout(() => {
         entry.timerId = null;
-        if (!pendingWriteMap.has(entry.key)) return;
+        if (!unifiedQueue.includes(entry)) return;
         // 600ms 結束時再次檢查是否已抵銷回雲端基準狀態
         if (isSameCellState(entry.target, entry.baseline)) {
-          pendingWriteMap.delete(entry.key);
+          removeQueueTaskById(entry.id);
           updateBackgroundWriteStatusUI();
+          pumpWriteQueue();
           return;
         }
         entry.state = 'queued';
-        if (!readyWriteQueue.includes(entry.key)) {
-          readyWriteQueue.push(entry.key);
-        }
+        saveOfflineQueue();
+        updateBackgroundWriteStatusUI();
         pumpWriteQueue();
       }, delayMs);
+    }
+
+    /**
+     * 尋找在最後一筆 resolveWorkerReport 之後的同格 updateCell，
+     * 確保同格 600ms 防抖合併絕不跨越工班審核操作而破壞因果順序。
+     */
+    function findMergeableCellEntry(key) {
+      let lastReportIdx = -1;
+      for (let i = unifiedQueue.length - 1; i >= 0; i--) {
+        if (unifiedQueue[i].type === 'resolveWorkerReport') {
+          lastReportIdx = i;
+          break;
+        }
+      }
+      for (let i = unifiedQueue.length - 1; i > lastReportIdx; i--) {
+        const item = unifiedQueue[i];
+        if (item.type === 'updateCell' && item.key === key) {
+          return item;
+        }
+      }
+      return null;
     }
 
     function enqueueCellCloudWrite(siteName, building, floor, task, baselineState, targetState, options = {}) {
       if (!gasUrl) return;
       const key = `${siteName}|${building}|${floor}|${task}`;
       const delayMs = options.immediate ? 0 : WRITE_DEBOUNCE_MS;
-      let entry = pendingWriteMap.get(key);
+      let entry = findMergeableCellEntry(key);
+      const nowTs = Date.now();
 
       if (!entry) {
         if (isSameCellState(baselineState, targetState)) {
           return; // 目標狀態等於雲端基準狀態，無需排入佇列
         }
         entry = {
+          id: nextQueueTaskId('cell'),
+          type: 'updateCell',
           key,
           siteName,
           building,
@@ -1364,18 +1514,22 @@
           task,
           baseline: { ...baselineState },
           target: { ...targetState },
+          createdAt: nowTs,
+          updatedAt: nowTs,
           state: 'debouncing',
           timerId: null,
           dirtyWhileInFlight: false
         };
-        pendingWriteMap.set(key, entry);
-        scheduleEntryDebounce(entry, delayMs);
+        unifiedQueue.push(entry);
+        saveOfflineQueue();
+        scheduleCellEntryDebounce(entry, delayMs);
         updateBackgroundWriteStatusUI();
         return;
       }
 
-      // 已有待同步紀錄：保留原 baseline，更新最新 target
+      // 已有可合併之同格待同步紀錄：保留原 baseline，更新最新 target
       entry.target = { ...targetState };
+      entry.updatedAt = nowTs;
 
       if (entry.state === 'debouncing') {
         if (entry.timerId) {
@@ -1384,52 +1538,125 @@
         }
         // 600ms 內抵銷回雲端基準狀態 → 直接取消佇列，不發送網路請求
         if (isSameCellState(entry.target, entry.baseline)) {
-          pendingWriteMap.delete(key);
+          removeQueueTaskById(entry.id);
           updateBackgroundWriteStatusUI();
+          pumpWriteQueue();
           return;
         }
-        scheduleEntryDebounce(entry, delayMs);
+        saveOfflineQueue();
+        scheduleCellEntryDebounce(entry, delayMs);
         updateBackgroundWriteStatusUI();
         return;
       }
 
       if (entry.state === 'queued') {
         if (isSameCellState(entry.target, entry.baseline)) {
-          const qIdx = readyWriteQueue.indexOf(key);
-          if (qIdx >= 0) readyWriteQueue.splice(qIdx, 1);
-          pendingWriteMap.delete(key);
+          removeQueueTaskById(entry.id);
           updateBackgroundWriteStatusUI();
+          pumpWriteQueue();
+          return;
         }
+        saveOfflineQueue();
+        updateBackgroundWriteStatusUI();
         return;
       }
 
       if (entry.state === 'in_flight') {
         entry.dirtyWhileInFlight = true;
+        saveOfflineQueue();
         updateBackgroundWriteStatusUI();
       }
+    }
+
+    function enqueueResolveWorkerReportTask(taskSpec) {
+      const nowTs = Date.now();
+      const entry = {
+        id: nextQueueTaskId('report'),
+        type: 'resolveWorkerReport',
+        reportId: taskSpec.reportId,
+        decision: taskSpec.decision,
+        groupSnapshot: taskSpec.groupSnapshot,
+        effectiveRows: taskSpec.effectiveRows || [],
+        tasksToCreate: taskSpec.tasksToCreate || [],
+        cellBaselines: taskSpec.cellBaselines || [],
+        createdAt: nowTs,
+        updatedAt: nowTs,
+        state: 'queued'
+      };
+      unifiedQueue.push(entry);
+      saveOfflineQueue();
+      updateBackgroundWriteStatusUI();
+      pumpWriteQueue();
+      return entry;
     }
 
     function pumpWriteQueue() {
-      while (activeWriteWorkers < WRITE_MAX_CONCURRENCY && readyWriteQueue.length > 0) {
-        const key = readyWriteQueue.shift();
-        const entry = pendingWriteMap.get(key);
-        if (!entry || entry.state !== 'queued') continue;
+      if (offlineQueuePausedForConfirm) {
+        updateBackgroundWriteStatusUI();
+        return;
+      }
+      if (!gasUrl || !isDeviceOnline()) {
+        updateBackgroundWriteStatusUI();
+        return;
+      }
 
-        if (isSameCellState(entry.target, entry.baseline)) {
-          pendingWriteMap.delete(key);
+      const hasReportTask = unifiedQueue.some(item => item.type === 'resolveWorkerReport');
+      const maxConcurrency = hasReportTask ? 1 : WRITE_MAX_CONCURRENCY;
+
+      if (hasReportTask) {
+        // 防順序打架模式（Concurrency = 1）：嚴格依照佇列頭端順序逐筆執行
+        if (activeWriteWorkers >= 1 || unifiedQueue.length === 0) {
           updateBackgroundWriteStatusUI();
+          return;
+        }
+        const head = unifiedQueue[0];
+        if (!head) return;
+        if (head.state === 'debouncing') {
+          // 等待佇列頭端防抖結束，不讓後面任務超車
+          updateBackgroundWriteStatusUI();
+          return;
+        }
+        if (head.state !== 'queued') return;
+
+        if (head.type === 'updateCell' && isSameCellState(head.target, head.baseline)) {
+          removeQueueTaskById(head.id);
+          updateBackgroundWriteStatusUI();
+          pumpWriteQueue();
+          return;
+        }
+
+        head.state = 'in_flight';
+        head.dirtyWhileInFlight = false;
+        activeWriteWorkers++;
+        updateBackgroundWriteStatusUI();
+        if (head.type === 'resolveWorkerReport') {
+          executeResolveWorkerReportTask(head);
+        } else {
+          executeUpdateCellTask(head);
+        }
+        return;
+      }
+
+      // 純 updateCell 模式：維持最多 2 條連線並行
+      while (activeWriteWorkers < maxConcurrency) {
+        const nextEntry = unifiedQueue.find(item => item.type === 'updateCell' && item.state === 'queued');
+        if (!nextEntry) break;
+
+        if (isSameCellState(nextEntry.target, nextEntry.baseline)) {
+          removeQueueTaskById(nextEntry.id);
           continue;
         }
 
-        entry.state = 'in_flight';
-        entry.dirtyWhileInFlight = false;
+        nextEntry.state = 'in_flight';
+        nextEntry.dirtyWhileInFlight = false;
         activeWriteWorkers++;
         updateBackgroundWriteStatusUI();
-        executeWriteEntry(entry);
+        executeUpdateCellTask(nextEntry);
       }
+      updateBackgroundWriteStatusUI();
     }
 
-    async function executeWriteEntry(entry) {
+    async function executeUpdateCellTask(entry) {
       const sentTarget = { ...entry.target };
       const payloadDate = (sentTarget.status === 'none' || sentTarget.status === 'exempt') ? '' : sentTarget.date;
       const payloadNote = (sentTarget.status === 'none' || sentTarget.status === 'exempt') ? '' : sentTarget.note;
@@ -1453,6 +1680,13 @@
           }
         );
 
+        // 若傳送中途裝置真的斷網，保留在 localStorage 佇列等待恢復連線後補傳
+        if (!res.networkOk && !isDeviceOnline()) {
+          entry.state = 'queued';
+          saveOfflineQueue();
+          return;
+        }
+
         const isSuccess = Boolean(res.networkOk && !res.notFound && res.data && res.data.status === 'ok');
         if (!isSuccess) {
           const reason = res.notFound
@@ -1468,15 +1702,15 @@
         // 若傳送過程中同一格又被修改且不同於剛寫入的狀態，接續排入防抖補寫
         if (entry.dirtyWhileInFlight && !isSameCellState(entry.target, entry.baseline)) {
           entry.dirtyWhileInFlight = false;
-          scheduleEntryDebounce(entry, WRITE_DEBOUNCE_MS);
+          saveOfflineQueue();
+          scheduleCellEntryDebounce(entry, WRITE_DEBOUNCE_MS);
         } else {
-          pendingWriteMap.delete(entry.key);
+          removeQueueTaskById(entry.id);
         }
       } catch (err) {
-        console.error('Background write failed after retries:', entry, err);
-        // 自動重試 3 次仍失敗：將該格還原為雲端基準狀態並明確告知失敗座標
+        console.error('Background updateCell failed after retries:', entry, err);
         const floorLabel = `${entry.floor}${/^\d+$/.test(entry.floor) ? 'F' : ''}`;
-        pendingWriteMap.delete(entry.key);
+        removeQueueTaskById(entry.id);
         cellPrevStateMap.delete(entry.key);
         applyLocalCellState(entry.siteName, entry.building, entry.task, entry.floor, entry.baseline);
         saveLocal();
@@ -1484,7 +1718,7 @@
         if (activeFloorContext && activeFloorContext.bldg === entry.building && activeFloorContext.floor === entry.floor) {
           renderFloorModalTasks();
         }
-        reportWriteFailure(`⚠️ 寫入失敗：${entry.building} ${floorLabel} ${entry.task}，請檢查網路後重試`);
+        reportWriteFailure(`⚠️ 寫入失敗：${entry.building} ${floorLabel} ${entry.task}（${err.message || '請檢查網路後重試'}）`);
       } finally {
         activeWriteWorkers = Math.max(0, activeWriteWorkers - 1);
         updateBackgroundWriteStatusUI();
@@ -1492,11 +1726,118 @@
       }
     }
 
+    function formatStaleAgeLabel(ms) {
+      const totalMins = Math.max(1, Math.floor(ms / 60000));
+      const hours = Math.floor(totalMins / 60);
+      const mins = totalMins % 60;
+      return mins > 0 ? `${hours} 小時 ${mins} 分鐘前` : `${hours} 小時前`;
+    }
+
+    function initOfflineQueueOnLoad() {
+      if (isReadonlyMode) return false;
+      let loaded = [];
+      try {
+        const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          loaded = parsed.filter(item => item && (item.type === 'updateCell' || item.type === 'resolveWorkerReport'));
+        }
+      } catch (e) {
+        loaded = [];
+      }
+
+      if (loaded.length === 0) return false;
+
+      unifiedQueue = loaded.map(item => ({
+        ...item,
+        id: item.id || nextQueueTaskId(item.type === 'resolveWorkerReport' ? 'report' : 'cell'),
+        state: 'queued',
+        timerId: null,
+        dirtyWhileInFlight: false
+      }));
+      saveOfflineQueue();
+
+      const nowTs = Date.now();
+      const oldestTs = Math.min(...unifiedQueue.map(x => Number(x.updatedAt || x.createdAt || nowTs)));
+      const ageMs = nowTs - oldestTs;
+
+      if (ageMs > OFFLINE_QUEUE_STALE_MS) {
+        // 超過 6 小時：暫停自動送出，跳出確認視窗
+        offlineQueuePausedForConfirm = true;
+        const cellCount = unifiedQueue.filter(x => x.type === 'updateCell').length;
+        const reportCount = unifiedQueue.filter(x => x.type === 'resolveWorkerReport').length;
+        const msgEl = document.getElementById('staleQueueConfirmMessage');
+        const detailEl = document.getElementById('staleQueueConfirmDetail');
+        if (msgEl) {
+          msgEl.textContent = `偵測到先前有 ${unifiedQueue.length} 筆未上傳操作，是否立即補寫回試算表？`;
+        }
+        if (detailEl) {
+          const oldestDate = new Date(oldestTs);
+          const dateStr = `${oldestDate.getMonth() + 1}/${oldestDate.getDate()} ${String(oldestDate.getHours()).padStart(2, '0')}:${String(oldestDate.getMinutes()).padStart(2, '0')}`;
+          const parts = [];
+          if (cellCount > 0) parts.push(`畫筆進度修改：${cellCount} 筆`);
+          if (reportCount > 0) parts.push(`工班回報審核：${reportCount} 筆`);
+          detailEl.innerHTML = `
+            <div>• 內容摘要：${escapeHtml(parts.join('、'))}</div>
+            <div>• 最早暫存時間：${escapeHtml(dateStr)}（約 ${escapeHtml(formatStaleAgeLabel(ageMs))}）</div>
+          `;
+        }
+        document.getElementById('staleQueueConfirmModal').classList.remove('hidden');
+        updateBackgroundWriteStatusUI();
+        return true;
+      }
+
+      offlineQueuePausedForConfirm = false;
+      updateBackgroundWriteStatusUI();
+      pumpWriteQueue();
+      return true;
+    }
+
+    function confirmResumeStaleOfflineQueue() {
+      document.getElementById('staleQueueConfirmModal').classList.add('hidden');
+      offlineQueuePausedForConfirm = false;
+      updateBackgroundWriteStatusUI();
+      if (!isDeviceOnline()) {
+        showToast(`📴 目前仍處於離線狀態，已保留 ${unifiedQueue.length} 筆並將於恢復連線後自動補傳`);
+        return;
+      }
+      showToast(`🚀 開始背景補傳 ${unifiedQueue.length} 筆先前操作...`);
+      pumpWriteQueue();
+    }
+
+    function confirmDiscardStaleOfflineQueue() {
+      document.getElementById('staleQueueConfirmModal').classList.add('hidden');
+      unifiedQueue.forEach(item => {
+        if (item.timerId) clearTimeout(item.timerId);
+      });
+      unifiedQueue = [];
+      offlineQueuePausedForConfirm = false;
+      try { localStorage.removeItem(OFFLINE_QUEUE_KEY); } catch (_) {}
+      updateBackgroundWriteStatusUI();
+      showToast('🗑️ 已捨棄舊暫存，正在重新同步最新雲端進度...');
+      if (getEffectiveGasUrl()) {
+        syncFromCloud();
+      }
+    }
+
+    // 監聽裝置恢復連線／離線事件，自動恢復背景補傳與切換狀態列顯示
+    window.addEventListener('online', () => {
+      updateBackgroundWriteStatusUI();
+      if (!offlineQueuePausedForConfirm && unifiedQueue.length > 0 && gasUrl) {
+        showToast(`🌐 網路已恢復，自動背景補傳剩餘 ${unifiedQueue.length} 筆操作...`);
+        pumpWriteQueue();
+      }
+    });
+
+    window.addEventListener('offline', () => {
+      updateBackgroundWriteStatusUI();
+    });
+
     // 尚有未寫完項目時攔截關閉或重新整理網頁
     window.addEventListener('beforeunload', e => {
       if (hasPendingCloudWrites()) {
         e.preventDefault();
-        e.returnValue = '尚有進度正在背景寫入雲端，確定要離開或重新整理嗎？';
+        e.returnValue = '尚有進度正在背景寫入或離線暫存中，確定要離開或重新整理嗎？';
         return e.returnValue;
       }
     });
@@ -1507,8 +1848,12 @@
     async function syncFromCloud(isAuto = false) {
       if (hasPendingCloudWrites()) {
         if (!isAuto) {
-          showToast(`⏳ 尚有 ${pendingWriteMap.size} 筆進度正在背景寫入中，請稍候完成後再同步`);
+          const rem = getPendingQueueTotalCount();
+          showToast(isDeviceOnline()
+            ? `⏳ 尚有 ${rem} 筆操作正在背景同步中，請稍候完成後再同步`
+            : `📴 尚有 ${rem} 筆離線暫存操作待連線補傳，暫不覆蓋本機資料`);
         }
+        updateBackgroundWriteStatusUI();
         return;
       }
       const targetUrl = getEffectiveGasUrl();
@@ -6124,7 +6469,14 @@
         const rawText = await res.text();
         const json = JSON.parse(rawText);
         if (json.status === 'ok' && Array.isArray(json.reports)) {
-          pendingGroups = groupPendingRows(json.reports);
+          const allGrouped = groupPendingRows(json.reports);
+          // 過濾掉仍在離線／背景佇列中的審核單，避免樂觀隱藏後又被拉回閃爍
+          const { reportIds, rowNumbers } = getQueuedReportMatchSets();
+          pendingGroups = allGrouped.filter(g => {
+            if (reportIds.has(g.key)) return false;
+            if (g.allRowNumbers.length > 0 && g.allRowNumbers.every(rn => rowNumbers.has(String(rn)))) return false;
+            return true;
+          });
           updatePendingBadge();
           renderPendingReportsList();
           if (!silent) {
@@ -6454,46 +6806,104 @@
       }).join('');
     }
 
-    async function resolvePendingInCloud(decision, rowNumbers, onRetry = null) {
-      return await postGasJsonWithRetry(
-        { action: 'resolveWorkerReport', decision, rowNumbers },
-        { timeoutMs: 6000, maxRetries: 2, retryDelayMs: 1000, onRetry }
-      );
+    function buildCleanGroupSnapshot(group) {
+      return {
+        key: group.key,
+        timestamp: group.timestamp,
+        reporter: group.reporter,
+        workDate: group.workDate,
+        rows: (group.rows || []).map(r => ({ ...r })),
+        allRowNumbers: [...(group.allRowNumbers || [])],
+        photoUrls: [...(group.photoUrls || [])],
+        newTaskConfigs: JSON.parse(JSON.stringify(group.newTaskConfigs || {}))
+      };
+    }
+
+    function restorePendingGroupFromTask(groupSnapshot, subsetRows = null) {
+      if (!groupSnapshot) return;
+      const rowsToRestore = (Array.isArray(subsetRows) && subsetRows.length > 0)
+        ? subsetRows.map(r => ({ ...r }))
+        : (groupSnapshot.rows || []).map(r => ({ ...r }));
+      const rowNumbersToRestore = (Array.isArray(subsetRows) && subsetRows.length > 0)
+        ? rowsToRestore.map(r => r.rowNumber).filter(n => n !== undefined && n !== null)
+        : [...(groupSnapshot.allRowNumbers || [])];
+
+      const restored = {
+        key: groupSnapshot.key,
+        timestamp: groupSnapshot.timestamp,
+        reporter: groupSnapshot.reporter || '未署名',
+        workDate: groupSnapshot.workDate || getTodayMD(),
+        rows: rowsToRestore,
+        allRowNumbers: rowNumbersToRestore.length > 0 ? rowNumbersToRestore : [...(groupSnapshot.allRowNumbers || [])],
+        photoUrls: [...(groupSnapshot.photoUrls || [])],
+        newTaskConfigs: JSON.parse(JSON.stringify(groupSnapshot.newTaskConfigs || {})),
+        editing: false,
+        draftRows: null,
+        cardDataUrl: ''
+      };
+      syncGroupNewTaskConfigs(restored);
+      restored.cardDataUrl = buildGroupPreviewCardDataUrl(restored);
+
+      const existIdx = pendingGroups.findIndex(g => g.key === restored.key);
+      if (existIdx >= 0) {
+        pendingGroups[existIdx] = restored;
+      } else {
+        pendingGroups.unshift(restored);
+      }
+      updatePendingBadge();
+      renderPendingReportsList();
+    }
+
+    function rollbackReportCellsFromBaselines(cellBaselines, subsetRows = null) {
+      if (!Array.isArray(cellBaselines) || cellBaselines.length === 0) return;
+      let targetKeySet = null;
+      if (Array.isArray(subsetRows) && subsetRows.length > 0) {
+        targetKeySet = new Set(subsetRows.map(r => `${r.siteName}|${r.building}|${r.floor}|${r.task}`));
+      }
+
+      cellBaselines.forEach(item => {
+        const k = `${item.siteName}|${item.building}|${item.floor}|${item.task}`;
+        if (targetKeySet && !targetKeySet.has(k)) return;
+        applyLocalCellState(item.siteName, item.building, item.task, item.floor, item.baseline);
+        cellPrevStateMap.delete(k);
+      });
+      saveLocal();
+      renderAll();
+      if (activeFloorContext) {
+        renderFloorModalTasks();
+      }
     }
 
     async function rejectPendingGroup(gIdx) {
-      if (pendingIsProcessing) return;
       const group = pendingGroups[gIdx];
       if (!group) return;
       if (!confirm(`確定要將「${group.reporter}（${group.workDate}，共 ${group.rows.length} 項）」退回／略過嗎？（不會寫入總表）`)) return;
 
-      pendingIsProcessing = true;
-      const btn = document.getElementById(`btnRejectGroup_${gIdx}`);
-      if (btn) { btn.disabled = true; btn.textContent = '處理中...'; }
+      const snapshot = buildCleanGroupSnapshot(group);
 
-      try {
-        const res = await resolvePendingInCloud('rejected', group.allRowNumbers, () => {
-          if (btn) btn.textContent = '重試中...';
-        });
-        if (!res.networkOk || res.data?.status !== 'ok') {
-          throw new Error(res.data?.message || '網路不穩，標記退回失敗');
-        }
-
-        pendingGroups.splice(gIdx, 1);
-        updatePendingBadge();
-        renderPendingReportsList();
-        showToast(`✅ 已退回／略過 ${group.reporter} 的回報`);
-      } catch (err) {
-        console.error(err);
-        showToast(`❌ ${err.message || '退回操作失敗'}`);
-        renderPendingReportsList();
-      } finally {
-        pendingIsProcessing = false;
+      // 樂觀更新：立即於畫面暫時隱藏該審核卡片並更新待審核數字
+      pendingGroups.splice(gIdx, 1);
+      updatePendingBadge();
+      renderPendingReportsList();
+      if (pendingGroups.length === 0) {
+        closePendingModal();
       }
+
+      enqueueResolveWorkerReportTask({
+        reportId: snapshot.key,
+        decision: 'rejected',
+        groupSnapshot: snapshot,
+        effectiveRows: [],
+        tasksToCreate: [],
+        cellBaselines: []
+      });
+
+      showToast(isDeviceOnline()
+        ? `📤 已將「${snapshot.reporter}」的退回操作排入背景佇列`
+        : `📴 目前離線，已暫存「${snapshot.reporter}」的退回操作`);
     }
 
     async function approvePendingGroup(gIdx) {
-      if (pendingIsProcessing) return;
       const group = pendingGroups[gIdx];
       if (!group) return;
 
@@ -6511,13 +6921,74 @@
         return;
       }
 
-      pendingIsProcessing = true;
-      const btnApprove = document.getElementById(`btnApproveGroup_${gIdx}`);
-      const btnReject = document.getElementById(`btnRejectGroup_${gIdx}`);
-      const btnEdit = document.getElementById(`btnEditGroup_${gIdx}`);
-      if (btnApprove) { btnApprove.disabled = true; btnApprove.classList.add('opacity-75', 'cursor-not-allowed'); }
-      if (btnReject) { btnReject.disabled = true; btnReject.classList.add('opacity-50'); }
-      if (btnEdit) { btnEdit.disabled = true; btnEdit.classList.add('opacity-50'); }
+      const snapshot = buildCleanGroupSnapshot(group);
+
+      // 樂觀套用前先記錄各格位雲端基準快照（失敗時可精準回滾）
+      const cellBaselines = [];
+      const seenBaselineKey = new Set();
+      effectiveRows.forEach(r => {
+        const k = `${r.siteName}|${r.building}|${r.floor}|${r.task}`;
+        if (seenBaselineKey.has(k)) return;
+        seenBaselineKey.add(k);
+        const siteObj = sites.find(s => s && s.name === r.siteName);
+        const curRec = siteObj?.data?.[r.building]?.[r.task]?.[r.floor] || null;
+        cellBaselines.push({
+          siteName: r.siteName,
+          building: r.building,
+          floor: r.floor,
+          task: r.task,
+          baseline: normalizeCellSnapshot(curRec)
+        });
+      });
+
+      // 1. 樂觀隱藏待審核卡片並更新徽章數字
+      pendingGroups.splice(gIdx, 1);
+      updatePendingBadge();
+      renderPendingReportsList();
+      if (pendingGroups.length === 0) {
+        closePendingModal();
+      }
+
+      // 2. 樂觀套用新工項與各樓層進度到本地總表
+      tasksToCreate.forEach(({ siteName, taskName }) => {
+        const sObj = sites.find(s => s && s.name === siteName);
+        if (sObj) syncNewTaskToSiteAllBuildings(sObj, taskName);
+      });
+      effectiveRows.forEach(r => {
+        const dateVal = r.workDate || snapshot.workDate || getTodayMD();
+        const noteVal = r.note || '';
+        const fullLabel = noteVal ? `${dateVal}(${noteVal})` : dateVal;
+        const nextState = r.status === 'none'
+          ? { status: 'none', date: '', note: '', fullDate: '' }
+          : (r.status === 'exempt'
+            ? { status: 'exempt', date: '', note: '', fullDate: '╱' }
+            : { status: r.status, date: dateVal, note: noteVal, fullDate: fullLabel });
+        applyLocalCellState(r.siteName, r.building, r.task, r.floor, nextState);
+      });
+      saveLocal();
+      renderAll();
+
+      // 3. 寫入統一 localStorage 持久化佇列（自動鎖定 Concurrency = 1 依序寫入）
+      enqueueResolveWorkerReportTask({
+        reportId: snapshot.key,
+        decision: 'approved',
+        groupSnapshot: snapshot,
+        effectiveRows: effectiveRows.map(r => ({ ...r })),
+        tasksToCreate: tasksToCreate.map(t => ({ ...t })),
+        cellBaselines
+      });
+
+      showToast(isDeviceOnline()
+        ? `📤 已將「${snapshot.reporter}」核准（${effectiveRows.length} 筆）排入背景寫入`
+        : `📴 目前離線，已暫存「${snapshot.reporter}」核准（${effectiveRows.length} 筆）`);
+    }
+
+    async function executeResolveWorkerReportTask(entry) {
+      const snapshot = entry.groupSnapshot || {};
+      const decision = entry.decision;
+      const effectiveRows = Array.isArray(entry.effectiveRows) ? entry.effectiveRows : [];
+      const tasksToCreate = Array.isArray(entry.tasksToCreate) ? entry.tasksToCreate : [];
+      const cellBaselines = Array.isArray(entry.cellBaselines) ? entry.cellBaselines : [];
 
       let writtenSuccessCount = 0;
       const approvedSiteNames = [];
@@ -6525,72 +6996,79 @@
       let lastApprovedTask = '';
 
       try {
-        // 1. 若有勾選「自動新增新工項」，先逐一呼叫 addTask（同案場同工項只呼叫一次，含 6 秒逾時 + 最多 2 次重試）
-        for (let t = 0; t < tasksToCreate.length; t++) {
-          const { siteName, taskName } = tasksToCreate[t];
-          if (btnApprove) btnApprove.textContent = `新增工項 (${t + 1}/${tasksToCreate.length})...`;
-          updateSyncUI('syncing', `正在新增工項：${siteName} ${taskName}...`);
-
-          const addRes = await postGasJsonWithRetry(
-            { action: 'addTask', siteName, taskName },
-            {
-              timeoutMs: 6000,
-              maxRetries: 2,
-              retryDelayMs: 1000,
-              onRetry: () => {
-                if (btnApprove) btnApprove.textContent = `訊號不穩，重試新增工項 (${t + 1}/${tasksToCreate.length})...`;
-                updateSyncUI('syncing', `訊號不穩，重試新增工項：${taskName}...`);
-              }
-            }
+        // ---- 分支 A：退回／略過 ----
+        if (decision === 'rejected') {
+          const res = await postGasJsonWithRetry(
+            { action: 'resolveWorkerReport', decision: 'rejected', rowNumbers: snapshot.allRowNumbers || [] },
+            { timeoutMs: 10000, maxRetries: WRITE_MAX_RETRIES, retryDelayMs: WRITE_RETRY_DELAY_MS }
           );
 
-          if (!addRes.networkOk) {
-            updateSyncUI('error', '網路不穩，新增工項失敗，待審核單已保留');
-            pendingIsProcessing = false;
-            renderPendingReportsList();
-            showAlertNoticeModal(
-              '⚠️ 網路不穩，待審核單已保留',
-              `⚠️ 網路不穩，僅寫入前 0 格（新增工項「${taskName}」逾時或斷線），待審核單已保留，請於訊號穩定處再按一次核准補齊。`
-            );
+          if (!res.networkOk && !isDeviceOnline()) {
+            entry.state = 'queued';
+            saveOfflineQueue();
             return;
           }
-          if (addRes.data && addRes.data.status && addRes.data.status !== 'ok') {
-            updateSyncUI('error', '試算表新增工項失敗，待審核單已保留');
-            pendingIsProcessing = false;
-            renderPendingReportsList();
+
+          if (!res.networkOk || res.data?.status !== 'ok') {
+            const reason = res.data?.message || res.error?.message || '網路異常或連線逾時';
+            const unwrittenCount = (snapshot.rows || []).length;
+            removeQueueTaskById(entry.id);
+            restorePendingGroupFromTask(snapshot);
+            reportWriteFailure(`🚨 退回失敗：${snapshot.reporter}（尚有 ${unwrittenCount} 筆未處理：${reason}）`);
             showAlertNoticeModal(
-              '⚠️ 新增工項失敗，待審核單已保留',
-              `試算表新增工項「${taskName}」失敗：${addRes.data.message || '請確認後端版本'}。待審核單已保留。`
+              '🚨 退回工班回報失敗，已還原審核單',
+              `重試 ${WRITE_MAX_RETRIES} 次後仍無法完成退回，尚有 ${unwrittenCount} 筆／層未處理（原因：${reason}）。\n已將「${snapshot.reporter}」的審核單完整還原回待審核清單，請於訊號穩定處再試一次。`
             );
             return;
           }
 
-          // 新增成功後立即同步將該工項寫入前端該案場全棟別，再接續寫入各樓層狀態與日期
+          removeQueueTaskById(entry.id);
+          showToast(`✅ 已退回／略過 ${snapshot.reporter} 的回報`);
+          return;
+        }
+
+        // ---- 分支 B：核准並寫入總表 ----
+        // 1. 若有勾選「自動新增新工項」，先逐一呼叫 addTask（含 3 次重試）
+        for (let t = 0; t < tasksToCreate.length; t++) {
+          const { siteName, taskName } = tasksToCreate[t];
+          const addRes = await postGasJsonWithRetry(
+            { action: 'addTask', siteName, taskName },
+            { timeoutMs: 10000, maxRetries: WRITE_MAX_RETRIES, retryDelayMs: WRITE_RETRY_DELAY_MS }
+          );
+
+          if (!addRes.networkOk && !isDeviceOnline()) {
+            entry.state = 'queued';
+            saveOfflineQueue();
+            return;
+          }
+
+          if (!addRes.networkOk || (addRes.data && addRes.data.status && addRes.data.status !== 'ok')) {
+            const reason = addRes.data?.message || addRes.error?.message || '網路逾時或斷線';
+            const unwrittenCount = effectiveRows.length;
+            removeQueueTaskById(entry.id);
+            rollbackReportCellsFromBaselines(cellBaselines);
+            restorePendingGroupFromTask(snapshot);
+            reportWriteFailure(`🚨 審核核准失敗：${snapshot.reporter}（尚有 ${unwrittenCount} 筆／層未寫入：新增工項「${taskName}」失敗）`);
+            showAlertNoticeModal(
+              '🚨 新增工項失敗，待審核單已保留',
+              `尚有 ${unwrittenCount} 筆／層未寫入（新增工項「${taskName}」失敗：${reason}）。\n已將該張審核單完整還原回待審核清單並復原本地進度，請於訊號穩定處再按一次核准。`
+            );
+            return;
+          }
+
           const sIdx = sites.findIndex(s => s.name === siteName);
           if (sIdx >= 0) {
             syncNewTaskToSiteAllBuildings(sites[sIdx], taskName);
           }
-          saveLocal();
-          renderAll();
-          syncGroupNewTaskConfigs(group);
-          group.cardDataUrl = buildGroupPreviewCardDataUrl(group);
-          const cardImgEl = document.getElementById(`pendingCardImg_${gIdx}`);
-          if (cardImgEl) cardImgEl.src = group.cardDataUrl;
-
-          await new Promise(res => setTimeout(res, 240));
+          await new Promise(res => setTimeout(res, 180));
         }
 
-        // 2. 逐格呼叫 updateCell（含 6 秒逾時 + 間隔 1 秒最多重試 2 次）
+        // 2. 逐格寫入 updateCell（含 3 次重試；任一格失敗即中止且絕不消單）
         const totalCells = effectiveRows.length;
         for (let i = 0; i < totalCells; i++) {
           const r = effectiveRows[i];
-          const progressTag = `(${i + 1}/${totalCells})`;
-          if (btnApprove) btnApprove.textContent = `寫入中 ${progressTag}...`;
-          updateSyncUI('syncing', `寫入中 ${progressTag}：${r.building} ${r.floor}F ${r.task}...`);
-
-          const dateVal = r.workDate || group.workDate || getTodayMD();
+          const dateVal = r.workDate || snapshot.workDate || getTodayMD();
           const noteVal = r.note || '';
-          const fullLabel = noteVal ? `${dateVal}(${noteVal})` : dateVal;
 
           const cellRes = await postGasJsonWithRetry(
             {
@@ -6600,30 +7078,31 @@
               task: r.task,
               floor: r.floor,
               status: r.status,
-              date: r.status === 'none' ? '' : dateVal,
-              note: r.status === 'none' ? '' : noteVal
+              date: (r.status === 'none' || r.status === 'exempt') ? '' : dateVal,
+              note: (r.status === 'none' || r.status === 'exempt') ? '' : noteVal
             },
-            {
-              timeoutMs: 6000,
-              maxRetries: 2,
-              retryDelayMs: 1000,
-              onRetry: () => {
-                if (btnApprove) btnApprove.textContent = `訊號不穩，重試中 ${progressTag}...`;
-                updateSyncUI('syncing', `訊號不穩，重試中 ${progressTag}：${r.building} ${r.floor}F ${r.task}...`);
-              }
-            }
+            { timeoutMs: 10000, maxRetries: WRITE_MAX_RETRIES, retryDelayMs: WRITE_RETRY_DELAY_MS }
           );
 
-          // 嚴格「100% 網路成功才結案」防呆：任何一格重試 2 次仍失敗即刻中止且不消單
-          if (!cellRes.networkOk) {
-            saveLocal();
-            renderAll();
-            updateSyncUI('error', `網路不穩，僅寫入前 ${writtenSuccessCount} 格，待審核單已保留`);
-            pendingIsProcessing = false;
-            renderPendingReportsList();
+          if (!cellRes.networkOk && !isDeviceOnline()) {
+            entry.state = 'queued';
+            saveOfflineQueue();
+            return;
+          }
+
+          if (!cellRes.networkOk || (cellRes.data && cellRes.data.status === 'error')) {
+            const reason = cellRes.data?.message || cellRes.error?.message || '網路異常或連線逾時';
+            const unwrittenRows = effectiveRows.slice(i);
+            const unwrittenCount = unwrittenRows.length;
+
+            removeQueueTaskById(entry.id);
+            rollbackReportCellsFromBaselines(cellBaselines, unwrittenRows);
+            restorePendingGroupFromTask(snapshot, writtenSuccessCount > 0 ? unwrittenRows : null);
+
+            reportWriteFailure(`🚨 審核寫入失敗：${snapshot.reporter}（已寫入 ${writtenSuccessCount} 筆，尚有 ${unwrittenCount} 筆／層未寫入）`);
             showAlertNoticeModal(
-              '⚠️ 網路不穩，已保留待審核單',
-              `⚠️ 網路不穩，僅寫入前 ${writtenSuccessCount} 格，待審核單已保留，請於訊號穩定處再按一次核准補齊。`
+              '🚨 部分／全部樓層寫入失敗，待審核單已保留',
+              `已寫入前 ${writtenSuccessCount} 筆，尚有 ${unwrittenCount} 筆／層未寫入（原因：${reason}）。\n已將未寫入之審核單還原回待審核清單，同時還原本地總表對應格位，請於訊號穩定處再按一次核准補齊。`
             );
             return;
           }
@@ -6632,19 +7111,6 @@
             const floorDisp = /^\d+$/.test(String(r.floor)) ? `${r.floor}F` : r.floor;
             notFoundItems.push(`${r.siteName} ${r.building} ${floorDisp} — ${r.task}`);
           } else {
-            const sIdx = sites.findIndex(s => s.name === r.siteName);
-            if (sIdx >= 0) {
-              const site = sites[sIdx];
-              site.data = site.data || {};
-              site.data[r.building] = site.data[r.building] || {};
-              site.data[r.building][r.task] = site.data[r.building][r.task] || {};
-
-              if (r.status === 'none') {
-                delete site.data[r.building][r.task][r.floor];
-              } else {
-                site.data[r.building][r.task][r.floor] = { status: r.status, date: fullLabel };
-              }
-            }
             writtenSuccessCount++;
             if (r.siteName) {
               approvedSiteNames.push(r.siteName);
@@ -6653,68 +7119,95 @@
           }
 
           if (i < totalCells - 1) {
-            await new Promise(res => setTimeout(res, 150));
+            await new Promise(res => setTimeout(res, 120));
           }
         }
 
-        // 3. 所有網路請求皆成功，呼叫 resolveWorkerReport 正式標記為「已核准」結案
-        if (btnApprove) btnApprove.textContent = '標記結案中...';
-        const resolveRes = await resolvePendingInCloud('approved', group.allRowNumbers, () => {
-          if (btnApprove) btnApprove.textContent = '訊號不穩，重試結案中...';
-        });
+        // 3. 呼叫後端 resolveWorkerReport 正式標記為「已核准」結案（支援偵測後端部分樓層寫入失敗回傳）
+        const resolveRes = await postGasJsonWithRetry(
+          { action: 'resolveWorkerReport', decision: 'approved', rowNumbers: snapshot.allRowNumbers || [] },
+          { timeoutMs: 10000, maxRetries: WRITE_MAX_RETRIES, retryDelayMs: WRITE_RETRY_DELAY_MS }
+        );
 
-        if (!resolveRes.networkOk || resolveRes.data?.status !== 'ok') {
-          saveLocal();
-          renderAll();
-          updateSyncUI('error', '進度已寫入，但標記結案時網路逾時，待審核單已保留');
-          pendingIsProcessing = false;
-          renderPendingReportsList();
+        if (!resolveRes.networkOk && !isDeviceOnline()) {
+          entry.state = 'queued';
+          saveOfflineQueue();
+          return;
+        }
+
+        const respData = resolveRes.data || {};
+        const respFailedRowsRaw = Array.isArray(respData.failedRows)
+          ? respData.failedRows
+          : (Array.isArray(respData.unwrittenRows) ? respData.unwrittenRows : []);
+        const respFailedCount = Number(respData.failedCount || respData.unwrittenCount || 0);
+        const isBackendPartialFailure = Boolean(
+          resolveRes.networkOk && (
+            respData.status === 'partial' ||
+            respFailedRowsRaw.length > 0 ||
+            respFailedCount > 0
+          )
+        );
+
+        if (isBackendPartialFailure) {
+          // 完整沿用後端部分樓層失敗處理：保留未完成樓層在待審核清單並還原對應本地格位
+          const failedRowNumSet = new Set(
+            respFailedRowsRaw.map(x => String(typeof x === 'object' && x !== null ? (x.rowNumber ?? '') : x)).filter(Boolean)
+          );
+          const matchedFailedRows = failedRowNumSet.size > 0
+            ? effectiveRows.filter(r => failedRowNumSet.has(String(r.rowNumber)))
+            : (respFailedRowsRaw.length > 0 && typeof respFailedRowsRaw[0] === 'object' ? respFailedRowsRaw : []);
+          const unwrittenCount = matchedFailedRows.length || respFailedRowsRaw.length || respFailedCount || effectiveRows.length;
+
+          removeQueueTaskById(entry.id);
+          rollbackReportCellsFromBaselines(cellBaselines, matchedFailedRows.length > 0 ? matchedFailedRows : null);
+          restorePendingGroupFromTask(snapshot, matchedFailedRows.length > 0 ? matchedFailedRows : null);
+
+          reportWriteFailure(`⚠️ 部分樓層寫入失敗：${snapshot.reporter}（尚有 ${unwrittenCount} 筆／層未寫入）`);
           showAlertNoticeModal(
-            '⚠️ 結案時網路不穩，待審核單已保留',
-            `⚠️ 網路不穩，僅寫入前 ${writtenSuccessCount} 格（標記已核准時連線逾時），待審核單已保留，請於訊號穩定處再按一次核准補齊。`
+            '⚠️ 部分樓層寫入失敗，待審核單已保留',
+            `尚有 ${unwrittenCount} 筆／層未寫入（${respData.message || '試算表保留未完成樓層於待審核清單'}）。\n已將含未寫入樓層的審核單重新顯示回待審核清單，並還原本地總表對應格位，請檢查後重試。`
           );
           return;
         }
 
-        // 4. 自待審核清單移除該組並觸發最近更新案場置頂排序
-        pendingGroups.splice(gIdx, 1);
-        updatePendingBadge();
+        if (!resolveRes.networkOk || respData.status !== 'ok') {
+          const reason = respData.message || resolveRes.error?.message || '標記已核准時連線逾時';
+          const unwrittenCount = effectiveRows.length;
+          removeQueueTaskById(entry.id);
+          rollbackReportCellsFromBaselines(cellBaselines);
+          restorePendingGroupFromTask(snapshot);
 
-        approvedSiteNames.forEach((sName, idx) => {
-          promoteSiteToFront(sName, {
-            switchToFront: idx === approvedSiteNames.length - 1,
-            render: false
-          });
-        });
+          reportWriteFailure(`🚨 核准結案失敗：${snapshot.reporter}（尚有 ${unwrittenCount} 筆／層未完成結案：${reason}）`);
+          showAlertNoticeModal(
+            '🚨 結案時網路不穩，待審核單已保留',
+            `重試 ${WRITE_MAX_RETRIES} 次仍無法完成結案，尚有 ${unwrittenCount} 筆／層未結案（原因：${reason}）。\n已將該張審核單完整還原回待審核清單並復原本地格位，請於訊號穩定處再按一次核准補齊。`
+          );
+          return;
+        }
 
+        // 4. 全部寫入與結案成功：移除佇列項目並標記最近更新案場置頂
+        removeQueueTaskById(entry.id);
+        approvedSiteNames.forEach(sName => pendingPromoteSites.add(sName));
         if (lastApprovedTask && sites[activeSiteIdx]?.tasks?.includes(lastApprovedTask)) {
           selectedTask = lastApprovedTask;
         }
 
-        const now = new Date();
-        const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-        updateSyncUI('connected', `已核准並寫入 Google 試算表（${timeStr}）`);
-
         saveLocal();
         renderAll();
-        scrollSiteTabsToFront();
-        renderPendingReportsList();
-        pendingIsProcessing = false;
-        if (pendingGroups.length === 0) {
-          closePendingModal();
-        }
 
         // 5. 透過 report-card.js 產生正式核准版進度圖卡並開啟分享／儲存視窗
-        const officialBlocks = ReportCard.rowsToCardBlocks(effectiveRows, sites);
+        const now = new Date();
+        const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
         const nowStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${timeStr}`;
+        const officialBlocks = ReportCard.rowsToCardBlocks(effectiveRows, sites);
         const approvedCanvas = ReportCard.renderCardCanvas({
           title: '工程進度正式核准紀錄單',
           badgeText: '已核准入表',
           accentColor: '#059669',
           siteHeaderBg: '#ecfdf5',
           siteHeaderText: '#065f46',
-          workDate: group.workDate || getTodayMD(),
-          reporter: group.reporter || '工班',
+          workDate: snapshot.workDate || getTodayMD(),
+          reporter: snapshot.reporter || '工班',
           footerText: `核准時間：${nowStr}　｜　工地立面進度看板`,
           blocks: officialBlocks,
           sitesLookup: sites
@@ -6722,8 +7215,8 @@
 
         lastApprovedCanvas = approvedCanvas;
         const safeSite = (effectiveRows[0]?.siteName || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
-        lastApprovedCardFileName = `核准進度_${(group.workDate || getTodayMD()).replace('/', '-')}_${safeSite}_${group.reporter}.png`;
-        lastApprovedCardTitle = `工程進度正式核准（${group.workDate || getTodayMD()} ${group.reporter}）`;
+        lastApprovedCardFileName = `核准進度_${(snapshot.workDate || getTodayMD()).replace('/', '-')}_${safeSite}_${snapshot.reporter}.png`;
+        lastApprovedCardTitle = `工程進度正式核准（${snapshot.workDate || getTodayMD()} ${snapshot.reporter}）`;
 
         const notFoundBox = document.getElementById('approvedNotFoundBox');
         const notFoundListEl = document.getElementById('approvedNotFoundList');
@@ -6738,11 +7231,10 @@
         document.getElementById('approvedCardPreview').src = approvedCanvas.toDataURL('image/png');
         const extraNewTaskMsg = tasksToCreate.length > 0 ? `（含自動新增 ${tasksToCreate.length} 項新工項）` : '';
         document.getElementById('approvedCardSummary').textContent =
-          `已核准 ${group.reporter}（${group.workDate}）成功寫入 ${writtenSuccessCount} 格${extraNewTaskMsg}，看板與分頁排序已同步更新。`;
+          `已核准 ${snapshot.reporter}（${snapshot.workDate}）成功寫入 ${writtenSuccessCount} 格${extraNewTaskMsg}，看板與分頁排序已同步更新。`;
         document.getElementById('approvedCardModal').classList.remove('hidden');
         showToast(`✅ 已核准並寫入 ${writtenSuccessCount} 格進度`);
 
-        // 若有極少數儲存格回傳 not_found，結案後跳出明確提醒列出清單供工務手動確認
         if (notFoundItems.length > 0) {
           showAlertNoticeModal(
             '⚠️ 部分儲存格未在總表找到（單據已結案）',
@@ -6751,18 +7243,22 @@
           );
         }
       } catch (err) {
-        console.error(err);
-        saveLocal();
-        renderAll();
-        updateSyncUI('error', `寫入發生異常，已保留待審核單`);
-        pendingIsProcessing = false;
-        renderPendingReportsList();
+        console.error('executeResolveWorkerReportTask unexpected error:', entry, err);
+        const unwrittenCount = decision === 'approved' ? Math.max(0, effectiveRows.length - writtenSuccessCount) : (snapshot.rows || []).length;
+        removeQueueTaskById(entry.id);
+        if (decision === 'approved') {
+          rollbackReportCellsFromBaselines(cellBaselines);
+        }
+        restorePendingGroupFromTask(snapshot);
+        reportWriteFailure(`🚨 審核同步異常：${snapshot.reporter}（尚有 ${unwrittenCount} 筆／層未寫入）`);
         showAlertNoticeModal(
-          '⚠️ 寫入中斷，待審核單已保留',
-          `⚠️ 網路不穩，僅寫入前 ${writtenSuccessCount} 格，待審核單已保留，請於訊號穩定處再按一次核准補齊。`
+          '🚨 審核寫入發生異常，待審核單已保留',
+          `尚有 ${unwrittenCount} 筆／層未寫入（原因：${err?.message || '未知錯誤'}）。\n已將該張審核單還原回待審核清單並復原本地進度，請於訊號穩定處再試一次。`
         );
       } finally {
-        pendingIsProcessing = false;
+        activeWriteWorkers = Math.max(0, activeWriteWorkers - 1);
+        updateBackgroundWriteStatusUI();
+        pumpWriteQueue();
       }
     }
 
@@ -6824,7 +7320,8 @@
     setupStickyMatrixObservers();
     setupManageTasksDragSort();
     setViewMode('overview');
-    if (getEffectiveGasUrl()) {
+    const hasRestoredOfflineQueue = initOfflineQueueOnLoad();
+    if (!hasRestoredOfflineQueue && getEffectiveGasUrl()) {
       syncFromCloud();
     }
   </script>

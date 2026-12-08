@@ -19,7 +19,7 @@
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v22`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v23`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -65,11 +65,13 @@
 3. **狀態畫筆按鈕列（`#brushToolbar`，凍結於頂部、唯讀模式自動隱藏）**
    - 適用全三種視角（工項對照矩陣資料格、單一工項立面樓層列、條狀熱力圖展開後工項膠囊），提供 6 顆單手畫筆按鈕：`🔒 檢視鎖定`（預設選中）、`🟢 已完工`、`🟡 跳戶`、`🔴 缺料/待修`、`⬜ 未施作`、`⬛╱ 不必施作`。
    - **檢視鎖定零誤觸**：選中 `🔒 檢視鎖定`（或唯讀模式）時，單次輕點任何格子／樓層列／膠囊完全不觸發任何動作；唯有非唯讀狀態下**長按 400ms** 才開啟 `#floorModal` 詳情／備註抽屜（並附 `user-select: none`、`window.getSelection()?.removeAllRanges()` 與 `450ms` 放開穿透防護）。
-   - **樂觀更新 ＋ 同格再點還原（`cellPrevStateMap`）＋ 前端背景寫入佇列（`pendingWriteMap`）**：
-     - 畫筆點擊或樓層批次免施作立即更新本地資料、色塊與完成率不阻塞操作。
-     - 以 `site|building|floor|task` 為鍵值執行 **600ms 同格防抖與狀態抵銷**：600ms 內再點恢復原狀（等於上次雲端基準狀態）直接取消佇列不發送請求；連續切換狀態僅送出最後定案結果。
-     - 背景採 **Max Concurrency = 2** 排隊呼叫 `updateCell`，單筆失敗自動重試最多 **3 次**（間隔 **1.5 秒**）；3 次皆失敗則還原該格為雲端基準狀態並於 `#writeFailureBanner` 明確列出失敗之棟別、樓層與工項。
-     - 佇列寫入期間暫停自動／手動 `syncFromCloud` 拉取避免舊資料覆蓋，頂部狀態列即時顯示 `☁️ 背景寫入中（剩 X 筆）...`，完成後恢復 `🟢 已連線 Google 試算表`，並監聽 `beforeunload` 攔截誤關／重整。
+   - **樂觀更新 ＋ 同格再點還原（`cellPrevStateMap`）＋ 統一斷網持久化背景寫入佇列（`localStorage['site_tracker_offline_queue_v1']`）**：
+     - 畫筆點擊、樓層批次免施作，以及工班待審核「核准／退回（`resolveWorkerReport`）」全部整合進同一個 `localStorage` 持久化 FIFO 佇列，兩類待同步筆數合併加總顯示於頂部狀態列：連線寫入中顯示 `☁️ 背景寫入中（剩 X 筆）...`、離線暫存顯示 `📴 離線暫存中（剩 X 筆）`、清空後恢復 `🟢 已連線 Google 試算表`。
+     - `updateCell` 維持同格 **600ms 防抖與狀態抵銷**（合併邊界不跨越 `resolveWorkerReport` 以保證因果順序）；600ms 內抵銷回雲端基準狀態直接取消不發請求。
+     - **防順序打架動態併發控制**：佇列中僅有 `updateCell` 時維持 **Max Concurrency = 2**；只要佇列中包含任一 `resolveWorkerReport`，自動切換為 **Concurrency = 1** 嚴格依序送出，確保「先核准、後手動改紅燈」絕不後發先至覆蓋。
+     - **超過 6 小時舊暫存防誤覆蓋**：網頁重開偵測到 `site_tracker_offline_queue_v1` 內有超過 6 小時未上傳任務時，暫停自動送出並彈出 `#staleQueueConfirmModal` 詢問「立即補傳／捨棄舊暫存」。
+     - **完整審核失敗回滾防呆**：點擊核准／退回立即樂觀隱藏審核卡片、更新徽章（核准同步更新本地格位），雲端拉取自動過濾仍在佇列中的 `reportId`；若網路重試 3 次（間隔 1.5 秒）仍失敗或後端回傳部分樓層寫入失敗，立即還原該張待審核單（含未寫入樓層）、加回待審核數字、復原對應本地格位，並於紅色橫幅與 `#alertNoticeModal` 明確警告尚有幾筆／層未寫入與原因。
+     - 監聽 `online`/`offline` 自動恢復補傳與切換狀態列、佇列未空時暫停 `syncFromCloud` 覆蓋並監聽 `beforeunload` 攔截誤關。
 4. **單一工項快選列（`#taskSelectorSection` → `#taskSelectorBar`）**
    - 僅於切換為 `▦ 單一工項立面` 時顯示於凍結頂部列下方。
 
@@ -170,7 +172,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v22'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v23'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -189,6 +191,7 @@
 | `site_tracker_recent_order` | 最近更新案場名稱排序陣列（JSON） | 任一進度寫入／新增工項／AI 寫入／工班核准成功觸發 `promoteSiteToFront()` 時 |
 | `facade_archived_sites_v1` | 已封存（已完工）案場名稱陣列（JSON） | `syncFromCloud()` 收到 `archivedSites` 或執行封存／還原案場時 |
 | `worker_report_draft` | 工班端尚未成功送出之完整回報草稿（含 `submissionId` 與照片 Base64） | `report.html` 點擊送出前立即寫入；僅於後端回傳成功時清除 |
+| `site_tracker_offline_queue_v1` | 工務端統一斷網持久化背景佇列（合併 `updateCell` 與 `resolveWorkerReport` 及回滾基準快照） | 每次畫筆修改／工班審核入列、執行完成、離線暫存或捨棄舊暫存時同步寫入／清除 |
 
 ---
 
