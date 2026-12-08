@@ -19,7 +19,7 @@
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v21`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v22`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -47,17 +47,19 @@
      - `🏗️ 案場管理`（`#btnSiteManage` → 開啟獨立 `#siteManageModal`）
      - `🔔 待審核回報`（`#btnPendingReports` + `#pendingCountBadge` → 開啟 `#pendingModal`）
      - `📷 上傳進度截圖`（`#btnUploadScreenshot` → 觸發 `#progressImageInput`，較精巧按鈕與縮小圖示）
-4. **第 2 層醒目多工地分頁列（`#siteTabsContainer`）**
-   - 位於第 1 層快捷工具列正下方，支援橫向捲動（`overflow-x-auto no-scrollbar`）與單手點擊（詳見第 3 節）。
-5. **第 3 層凍結隨行控制列（納入 `<header class="sticky top-0 z-30">` 內）**
-   - 包含「視角切換列（`🎯 全工項總覽熱力圖`／`▦ 單一工項立面`、`📐 切換條狀熱力圖`、`🛠️ 工項管理`）」與「狀態畫筆按鈕列（`#brushToolbar`）」，上下捲動各棟各樓層時始終固定於畫面上方方便單手切換；並移除畫筆列下方重複的顏色圖例說明文字（匯出 PNG 分享圖卡仍完整保留五色圖例）。
+4. **第 2 層工地檢索放大鏡 ＋ 醒目多工地分頁列（`#btnSiteSearch` ＋ `#siteTabsContainer`）**
+   - 最左側固定配置緊湊方形放大鏡快捷按鈕（`#btnSiteSearch`，無文字純圖示），點擊彈出「快速查找工地」搜尋視窗（`#siteSearchModal`）並自動聚焦鍵盤；即時關鍵字過濾案場，點選即切換並自動將分頁列捲動至該案場位置。
+   - 右側為多工地分頁列，支援橫向捲動（`overflow-x-auto no-scrollbar`）與單手點擊（詳見第 3 節）。
+5. **第 3 層凍結隨行控制列（納入 `<header id="mainStickyHeader" class="sticky top-0 z-30">` 內）**
+   - 包含「視角切換列（`🎯 全工項總覽熱力圖`／`▦ 單一工項立面`、`📐 切換條狀熱力圖`、`☑️ 顯示工項`、`🛠️ 工項管理`）」與「狀態畫筆按鈕列（`#brushToolbar`）」，上下捲動各棟各樓層時始終固定於畫面上方方便單手切換；並移除畫筆列下方重複的顏色圖例說明文字（匯出 PNG 分享圖卡仍完整保留五色圖例）。
 
 ### 2.2 控制面板與狀態畫筆互動機制
-1. **視角切換（`viewMode`）與熱力圖矩陣開關（`overviewSubMode`）**
+1. **視角切換（`viewMode`）、顯示工項篩選（`overviewVisibleTasksMap`）與熱力圖矩陣開關（`overviewSubMode`）**
    - 網頁載入預設視角為 **`🎯 全工項總覽熱力圖`**（排左側第一位，`viewMode = 'overview'`，`#modeOverviewBtn`），且優先進入 **`📐 工項對照矩陣`**（`overviewSubMode = 'matrix'`）；右側第二位為 **`▦ 單一工項立面`**（`viewMode = 'single'`，`#modeSingleBtn`）。
+   - 工具列右側於「切換條狀熱力圖／矩陣」與「🛠️ 工項管理」正中間提供 **`☑️ 顯示工項`** 按鈕（`#btnFilterOverviewTasks`），開啟 `#overviewTaskFilterModal` 勾選本機顯示工項（附全選／全不選／確認套用），同步篩選矩陣與條狀熱力圖顯示欄位且完全不影響試算表原始資料。
    - `🎯 全工項總覽熱力圖` 支援兩種子模式，由視角列右側 `#btnToggleMatrixMode` 一鍵切換，且均**移除各樓層的 `X/X 項` 計數文字**：
-     - **二維工項對照矩陣（`overviewSubMode = 'matrix'`，預設）**：單欄滿版寬度表格，左側固定凍結樓層欄（頂層至 `1F`，長按樓層名稱可開啟 `#batchExemptModal` 批次設定該樓層不必施作工項），表頭以直排中文字（`writing-mode: vertical-rl`）完整呈現全部工項名稱，中間格子顯示 5 種狀態色塊（含黑底斜線「不必施作」），支援狀態畫筆單點蓋章／同格再點還原與 400ms 長按開啟詳情抽屜（滑動超過 8px 自動取消防誤觸）。
-     - **條狀熱力圖（`overviewSubMode = 'bars'`）**：顯示各樓層微型色塊列；點擊任一樓層即在卡片內部展開所有工項的**具名狀態膠囊**（綠底附日期／黃底／紅底／黑底斜線免施作／灰底），膠囊同步套用狀態畫筆單點蓋章／還原與長按開詳情抽屜，再次點擊樓層列即收合。
+     - **二維工項對照矩陣（`overviewSubMode = 'matrix'`，預設）**：單欄滿版寬度，採**三層聯動垂直凍結表頭**（透過 `ResizeObserver` 動態計算 `--sticky-header-h` 與 `--sticky-bldg-h`，搭配外層 `overflow-x: clip` 與雙層橫向同步捲動容器 `.matrix-head-scroll` ⇄ `.matrix-body-scroll`）：主操作列 → 各棟橫標（下滑至下一棟自動頂替切換） → 直排中文工項表頭列緊密貼合；左側樓層欄（`R`～`1F`）與左上角 `樓層` 格採 `position: sticky; left: 0` 不透明深色凍結（長按樓層名稱開啟 `#batchExemptModal` 批次免施作）。在檢視鎖定／唯讀模式下點擊任一資料格，同步觸發**十字座標微光高亮**（左側樓層格＋上方工項標題格微光高亮，整列與整欄顯示十字導引光帶，二次點擊同一格恢復原狀）；切換畫筆後則支援單點蓋章／同格再點還原與 400ms 長按開詳情抽屜。
+     - **條狀熱力圖（`overviewSubMode = 'bars'`）**：依目前顯示工項篩選呈現各樓層微型色塊列；點擊任一樓層即在卡片內部展開具名狀態膠囊（綠底附日期／黃底／紅底／黑底斜線免施作／灰底），膠囊同步套用狀態畫筆單點蓋章／還原與長按開詳情抽屜，再次點擊樓層列即收合。
 2. **唯讀分享模式（`?site=案場名稱&readonly=1`）**
    - 載入時解析 `URLSearchParams`：若帶 `site` 則自動切換至該案場；若帶 `readonly=1` 則頂部顯示 `🔒 唯讀檢視模式` 徽章，並隱藏所有編輯與管理按鈕（`🏗️ 案場管理`、`🔔 待審核回報`、`📷 上傳進度截圖`、`☁️ 雲端同步`、`⚙️`、`#brushToolbar` 狀態畫筆按鈕列、`🛠️ 工項管理`）且停用所有點擊與長按編輯，僅保留純檢視與 `🔄 同步` 功能；訪客裝置若無本機 `facade_gas_url` 則以唯讀記憶體預設網址即時拉取進度（不覆蓋 `localStorage`）。
 3. **狀態畫筆按鈕列（`#brushToolbar`，凍結於頂部、唯讀模式自動隱藏）**
@@ -105,9 +107,11 @@
 - **`#cloudModal`（雲端同步設定）**：輸入與儲存 `gasUrl`（驗證開頭須為 `https://script.google.com/`），提供「清除連線」與「儲存並立即同步」。
 - **`#siteManageModal`（獨立案場管理彈窗）**：由頂部第 1 層 `🏗️ 案場管理` 開啟，顯示目前檢視案場名稱並整合「📤 分享進度（矩陣圖卡／唯讀連結）」、「＋ 新增工地案場（自訂棟數／樓層／工項）」、「✏️ 修改案場名稱」、「📦 封存完工案場」，下方附「📦 已封存（已完工）案場（共 X 場）」摺疊清單與各案場 `♻️ 還原至看板` 按鈕。
 - **`#shareProgressModal`（統一分享案場進度彈窗）**：整合兩項分享功能：
-  - **功能 A（📊 立面進度矩陣圖卡）**：預覽圖上方提供「勾選要匯出的工項（已選 X / Y 項）」複選膠囊清單與「全選／全不選／僅選目前工項」快捷鈕（開啟預設全選），任一勾選異動即時重繪 HTML5 Canvas 2x 高解析深色進度圖卡（案場名稱、匯出時間、依勾選重算之完成率 `%` 與每層完成數、已篩選標註、少數工項 1～5 項時自動放大欄寬與精簡畫布寬度並於格內顯示日期；0 項時提示並禁用匯出鈕），提供 `📲 傳送至 LINE / 分享圖片`（Web Share API 檔案分享，不支援裝置自動下載 PNG）與 `💾 下載圖卡 PNG`。
+  - **功能 A（📊 立面進度矩陣圖卡）**：預覽圖上方提供「選擇棟別（已選 X / Y 棟，附全選／取消全選，預設全選）」與「勾選要匯出的工項（已選 X / Y 項，附全選／全不選／僅選目前工項，預設全選）」雙重複選篩選區塊，任一勾選異動即時重繪 HTML5 Canvas 2x 高解析深色進度圖卡（僅渲染勾選棟別與工項，並依勾選範圍精準重算總完成率 `%` 與各棟／每層完成數；少數工項 1～5 項自動放大欄寬與精簡畫布寬度並顯示日期；棟別或工項未選時提示並禁用匯出鈕），提供 `📲 傳送至 LINE / 分享圖片` 與 `💾 下載圖卡 PNG`。
   - **功能 B（🔒 唯讀進度看板連結）**：自動產生 `${origin}${pathname}?site=${encodeURIComponent(site.name)}&readonly=1` 並提供一鍵複製。
-- **`#manageTasksModal`（工項管理彈窗）**：頂部整合「＋ 新增施工工項」（開啟 `#addTaskModal`），每列提供 `📌 置頂`、`⬆️`、`⬇️` 即時排序調整、改名與刪除（含紅色二次確認），底部提供 `💾 儲存工項排序` 寫回所有棟別並重新同步。
+- **`#manageTasksModal`（工項管理彈窗）**：頂部整合「＋ 新增施工工項」（開啟 `#addTaskModal`），每列移除舊置頂／上下移按鈕，改為 **Pointer Events 長按 0.3 秒（300ms、位移 >8px 取消防捲動誤觸）微震浮起拖曳排序**：浮起卡片放大 `scale(1.03)` 帶立體陰影跟隨手指、原目標位置顯示藍色虛線放置框、周圍工項套用 `transition: transform 200ms cubic-bezier(0.2, 0, 0, 1)` 平滑推開讓位（貼近上下邊緣自動捲動清單）；放開後平滑落入虛線框、立即更新本地順序並於背景自動呼叫 `action: 'reorderTasks'` 寫回試算表（含連續拖曳 latest-wins 佇列與失敗重試鈕），另保留各列改名與刪除（含紅色二次確認）。
+- **`#overviewTaskFilterModal`（全工項熱力圖選擇顯示工項彈窗）**：供檢視時自由勾選熱力圖顯示工項（附全選／全不選／確認套用），純前端過濾不影響試算表資料。
+- **`#siteSearchModal`（快速查找工地彈窗）**：由分頁列最左側放大鏡按鈕開啟並自動聚焦鍵盤，即時過濾案場清單，點選即切換案場並自動捲動分頁列至目標案場。
 - **`#addTaskModal`（新增工項，`z-[55]`）**：可自 `#manageTasksModal` 內開啟，呼叫後端 `addTask` 於目前案場全棟別插入新工項列，成功後透過 `syncNewTaskToSiteAllBuildings()` 同步寫入前端全棟別並刷新介面。
 - **`#menuModal`（系統管理與離線備份）**：專責系統與備份功能，包含匯出全部案場 JSON 備份（`工地進度備份_M-D.json`）、匯入 JSON 還原、複製工班專用回報連結（`report.html`）。
 - **`#batchExemptModal`（單一樓層批次設定不必施作彈窗）**：於工項對照矩陣長按左側樓層名稱（如 `R`、`隔層`、`1F`）開啟，多選勾選該樓層免施作工項並一次批次寫回試算表。
@@ -166,7 +170,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v21'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v22'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
