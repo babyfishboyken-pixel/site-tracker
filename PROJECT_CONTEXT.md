@@ -19,7 +19,7 @@
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v24`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v25`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -102,7 +102,7 @@
 | `'exempt'` | 不必施作 | `.cell-exempt`（純黑 `#09090b` ＋ 灰色對角斜線 `╱` `#71717a` / 邊框 `#3f3f46`） | 單點不覆蓋（提示長按修改）；長按選單或樓層批次設定可直選／清除 |
 
 ### 2.5 彈窗（Modals）與提示元件
-- **`#cellNoteModal`（輕量化儲存格備註彈窗）**：於全工項總覽熱力圖（矩陣格子／條狀膠囊）長按 400ms 開啟（含檢視鎖定與 `?readonly=1` 唯讀模式），僅顯示座標標題（如 `A棟 12F｜馬桶施打`）與備註內容，移除所有狀態按鈕、日期選擇器與照片區塊；一般模式提供備註輸入框與「儲存備註／取消」，儲存時保留原施工狀態（`done`／`partial`／`issue`／`exempt`／`none`）與原日期並透過統一背景佇列 `updateCell` 同步；唯讀模式僅純文字顯示備註或「無備註」與「關閉」按鈕。
+- **`#cellNoteModal`（輕量化儲存格備註彈窗 — 檢視／編輯兩段式）**：於全工項總覽熱力圖（矩陣格子／條狀膠囊）長按 400ms 開啟（含檢視鎖定與 `?readonly=1` 唯讀模式），僅顯示座標標題（如 `A棟 12F｜馬桶施打`）與備註內容，移除所有狀態按鈕、日期選擇器與照片區塊。開啟時預設為**純檢視模式**（不渲染 `<textarea>`、嚴禁 `.focus()` 防止手機鍵盤自動彈出，以 `white-space: pre-wrap` 純文字呈現備註或淡色「尚無備註」），一般／鎖定模式底部顯示「✏️ 編輯／關閉」（唯讀模式僅顯示「關閉」）；點擊「✏️ 編輯」才切換為 `<textarea>` 並聚焦，底部切換為「儲存備註／取消」（取消退回純檢視並還原修改；儲存則保留原施工狀態與原日期並透過統一背景佇列 `updateCell` 同步）。另設開啟後 **350ms 遮罩背景防誤觸保護**，避免長按放開手指誤關彈窗。
 - **`#floorModal`（樓層詳情與單手更新抽屜）**：
   - 手機版貼底抽屜（`items-end rounded-t-2xl`），桌機版置中彈窗（`sm:items-center sm:rounded-2xl max-h-[88vh]`）。
   - 內含施工日期輸入框（`#modalDateInput`，預設為今日 `M/D`）與備註輸入框（`#modalNoteInput`）。
@@ -173,7 +173,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v24'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v25'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
