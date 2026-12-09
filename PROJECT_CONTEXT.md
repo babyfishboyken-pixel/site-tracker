@@ -15,11 +15,11 @@
 | 檔案 | 用途說明 |
 | :--- | :--- |
 | `index.html` | 工務端主看板 SPA（立面色塊看板、可展開具名標籤與二維對照矩陣熱力圖、統一分享彈窗含矩陣圖卡與唯讀連結、`?readonly=1` 唯讀檢視模式、圖卡化待審核回報中心、AI 截圖辨識防呆清單） |
-| `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、免施作工項反灰鎖定與部分樓層免施作自動跳過提示、動態新增工地案場含相似名稱防呆、三欄工項按鈕網格含虛線「＋ 新增施工工項」彈窗與自動綠色勾選、兩段式預覽圖卡、防連點唯一單號 `submissionId`、斷線自動重試與 `worker_report_draft` 本機草稿暫存重送） |
+| `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、免施作工項反灰鎖定與部分樓層免施作自動跳過、已完工樓層低調「已完」標記與送出前重疊確認彈窗、動態新增工地案場含相似名稱防呆、三欄工項按鈕網格含虛線「＋ 新增施工工項」彈窗與 `worker_custom_sites_tasks_v1` 本機自訂持久化即選、多筆區塊低飽和柔和循環背景色與左側微色條、兩段式預覽圖卡、防連點唯一單號 `submissionId`、斷線自動重試與 `worker_report_draft` 本機草稿暫存重送） |
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v25`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v26`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -56,7 +56,7 @@
 ### 2.2 控制面板與狀態畫筆互動機制
 1. **視角切換（`viewMode`）、顯示工項篩選（`overviewVisibleTasksMap`）與熱力圖矩陣開關（`overviewSubMode`）**
    - 網頁載入預設視角為 **`🎯 全工項總覽熱力圖`**（排左側第一位，`viewMode = 'overview'`，`#modeOverviewBtn`），且優先進入 **`📐 工項對照矩陣`**（`overviewSubMode = 'matrix'`）；右側第二位為 **`▦ 單一工項立面`**（`viewMode = 'single'`，`#modeSingleBtn`）。
-   - 工具列右側於「切換條狀熱力圖／矩陣」與「🛠️ 工項管理」正中間提供 **`☑️ 顯示工項`** 按鈕（`#btnFilterOverviewTasks`），開啟 `#overviewTaskFilterModal` 勾選本機顯示工項（附全選／全不選／確認套用），同步篩選矩陣與條狀熱力圖顯示欄位且完全不影響試算表原始資料。
+   - 工具列右側於「切換條狀熱力圖／矩陣」與「🛠️ 工項管理」正中間提供 **`☑️ 顯示工項`** 按鈕（`#btnFilterOverviewTasks`），開啟 `#overviewTaskFilterModal` 勾選本機顯示工項（附全選／全不選／確認套用），並依案場獨立持久化存入 `localStorage['site_tracker_visible_tasks_<siteName>']`（含當時已知工項集合 `known`，重新整理或切換案場自動還原；若試算表新增工項預設自動顯示、已刪除舊工項自動忽略，完全不影響試算表原始資料）。
    - `🎯 全工項總覽熱力圖` 支援兩種子模式，由視角列右側 `#btnToggleMatrixMode` 一鍵切換，且均**移除各樓層的 `X/X 項` 計數文字**：
      - **二維工項對照矩陣（`overviewSubMode = 'matrix'`，預設）**：單欄滿版寬度，採**三層聯動垂直凍結表頭**（透過 `ResizeObserver` 動態計算 `--sticky-header-h` 與 `--sticky-bldg-h`，搭配外層 `overflow-x: clip` 與雙層橫向同步捲動容器 `.matrix-head-scroll` ⇄ `.matrix-body-scroll`）：主操作列 → 各棟橫標（下滑至下一棟自動頂替切換） → 直排中文工項表頭列緊密貼合；左側樓層欄（`R`～`1F`）與左上角 `樓層` 格採 `position: sticky; left: 0` 不透明深色凍結（長按樓層名稱開啟 `#batchExemptModal` 批次免施作）。有備註之色塊右上角顯示高對比藍色角落小標記（`.note-corner-mark`）。在檢視鎖定／唯讀模式下輕點任一資料格觸發**十字座標微光高亮**（二次點擊還原）；**長按 400ms** 任一資料格（含檢視鎖定與 `?readonly=1` 唯讀模式）一律開啟輕量化「儲存格備註」彈窗（`#cellNoteModal`），僅呈現座標標題與備註檢視／編輯；切換畫筆後則支援單點蓋章／同格再點還原。
      - **條狀熱力圖（`overviewSubMode = 'bars'`）**：依目前顯示工項篩選呈現各樓層微型色塊列；點擊任一樓層即在卡片內部展開具名狀態膠囊（綠底附日期／黃底／紅底／黑底斜線免施作／灰底；有備註者附藍色小點標記），膠囊同步套用狀態畫筆單點蓋章／還原，以及 400ms 長按開啟輕量化「儲存格備註」彈窗（`#cellNoteModal`），再次點擊樓層列即收合。
@@ -66,7 +66,9 @@
    - 適用全三種視角（工項對照矩陣資料格、單一工項立面樓層列、條狀熱力圖展開後工項膠囊），提供 6 顆單手畫筆按鈕：`🔒 檢視鎖定`（預設選中）、`🟢 已完工`、`🟡 跳戶`、`🔴 缺料/待修`、`⬜ 未施作`、`⬛╱ 不必施作`。
    - **檢視鎖定零誤觸**：選中 `🔒 檢視鎖定`（或唯讀模式）時，單次輕點不改動進度（矩陣模式下僅切換十字座標高亮）；在全工項總覽熱力圖（矩陣格子／條狀熱力圖膠囊）**長按 400ms** 開啟輕量化 `#cellNoteModal` 純備註彈窗（唯讀模式純文字檢視「無備註／備註內容」＋關閉鈕，一般模式可編輯並呼叫背景佇列 `updateCell` 保留原狀態與日期寫回試算表）；單一工項立面（非唯讀）長按仍開啟 `#floorModal`（皆附 `user-select: none`、`window.getSelection()?.removeAllRanges()` 與 `450ms` 放開穿透防護）。
    - **樂觀更新 ＋ 同格再點還原（`cellPrevStateMap`）＋ 統一斷網持久化背景寫入佇列（`localStorage['site_tracker_offline_queue_v1']`）**：
-     - 畫筆點擊、樓層批次免施作，以及工班待審核「核准／退回（`resolveWorkerReport`）」全部整合進同一個 `localStorage` 持久化 FIFO 佇列，兩類待同步筆數合併加總顯示於頂部狀態列：連線寫入中顯示 `☁️ 背景寫入中（剩 X 筆）...`、離線暫存顯示 `📴 離線暫存中（剩 X 筆）`、清空後恢復 `🟢 已連線 Google 試算表`。
+     - 畫筆點擊、樓層批次免施作，以及工班待審核「核准／退回（`resolveWorkerReport`）」全部整合進同一個 `localStorage` 持久化 FIFO 佇列；**待審核徽章維持「1 張回報單 = 1 筆」**，而**頂部狀態列改顯示實際待寫入試算表的儲存格總數**（例如核准 1 張 6 樓層回報單＋手動點 2 格顯示 `☁️ 背景寫入中（剩 8 筆）...`，每寫完 1 層／1 格即時遞減；離線顯示 `📴 離線暫存中（剩 X 筆）`，全數清空恢復 `🟢 已連線 Google 試算表`）。
+     - **試算表原始工項字串嚴格對齊（`canonicalSheetTasksMap`）**：每次 `getAll` 強制以試算表原始工項名稱作為唯一基準，改名或排序即時同步更新本地與佇列，呼叫 `updateCell` 一律透過 `resolveCanonicalTaskName()` 容錯解析後傳送精準試算表工項名稱，杜絕差字或全半形空白差異導致寫入失敗。
+     - **瀏覽狀態持久化（`site_tracker_view_state_v1`）**：即時記錄目前案場、視角模式（熱力圖／單一工項）、顯示樣式（矩陣／條狀）、單一工項與捲動高度（`scrollY`），F5 或下拉重整載入雲端完成後自動還原原本畫面與捲動位置。
      - `updateCell` 維持同格 **600ms 防抖與狀態抵銷**（合併邊界不跨越 `resolveWorkerReport` 以保證因果順序）；600ms 內抵銷回雲端基準狀態直接取消不發請求。
      - **防順序打架動態併發控制**：佇列中僅有 `updateCell` 時維持 **Max Concurrency = 2**；只要佇列中包含任一 `resolveWorkerReport`，自動切換為 **Concurrency = 1** 嚴格依序送出，確保「先核准、後手動改紅燈」絕不後發先至覆蓋。
      - **超過 6 小時舊暫存防誤覆蓋**：網頁重開偵測到 `site_tracker_offline_queue_v1` 內有超過 6 小時未上傳任務時，暫停自動送出並彈出 `#staleQueueConfirmModal` 詢問「立即補傳／捨棄舊暫存」。
@@ -173,7 +175,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v25'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v26'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -193,6 +195,9 @@
 | `facade_archived_sites_v1` | 已封存（已完工）案場名稱陣列（JSON） | `syncFromCloud()` 收到 `archivedSites` 或執行封存／還原案場時 |
 | `worker_report_draft` | 工班端尚未成功送出之完整回報草稿（含 `submissionId` 與照片 Base64） | `report.html` 點擊送出前立即寫入；僅於後端回傳成功時清除 |
 | `site_tracker_offline_queue_v1` | 工務端統一斷網持久化背景佇列（合併 `updateCell` 與 `resolveWorkerReport` 及回滾基準快照） | 每次畫筆修改／工班審核入列、執行完成、離線暫存或捨棄舊暫存時同步寫入／清除 |
+| `site_tracker_visible_tasks_<siteName>` | 各案場熱力圖「顯示工項」勾選篩選持久化設定（含 `{ selected, known }`） | 於 `#overviewTaskFilterModal` 點擊確認套用，或案場／工項更名刪除時同步更新 |
+| `site_tracker_view_state_v1` | 工務端目前瀏覽狀態（案場、視角、矩陣／條狀模式、單一工項、`scrollY`；雙寫 `sessionStorage` + `localStorage`） | 切換案場、視角、工項、捲動頁面或離開前自動儲存，重整載入完成後自動還原 |
+| `worker_custom_sites_tasks_v1` | 工班端自訂新增之工地與工項持久化清單（自動與雲端清單合併去重） | 工班於 `report.html` 新增工地／工項或送出回報時立即寫入，確保「再填一筆」立即可選 |
 
 ---
 

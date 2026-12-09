@@ -1214,6 +1214,11 @@
     let shareSelectedTasks = new Set();
     let shareSelectedBuildings = new Set();
     const overviewVisibleTasksMap = new Map(); // siteName -> Set<taskName>（空或未設定代表顯示全部）
+    const VISIBLE_TASKS_STORAGE_PREFIX = 'site_tracker_visible_tasks_';
+    const VIEW_STATE_STORAGE_KEY = 'site_tracker_view_state_v1';
+    const canonicalSheetTasksMap = new Map(); // siteName -> Array<rawTaskName>（來自最新 getAll 的試算表原始工項字串）
+    let pendingViewStateRestore = null;
+    let viewStateScrollTimer = null;
     let overviewTaskFilterDraft = null; // { siteName, selectedSet }
     let activeMatrixCrosshair = null; // { siteName, bldg, floor, task }
     const matrixScrollLeftMap = new Map(); // `${siteName}|${bldg}` -> scrollLeft
@@ -1309,8 +1314,58 @@
     }
 
     function getPendingQueueTotalCount() {
-      return unifiedQueue.length;
+      return unifiedQueue.reduce((sum, item) => {
+        if (item.type === 'resolveWorkerReport') {
+          if (item.decision === 'approved') {
+            const total = Array.isArray(item.effectiveRows) ? item.effectiveRows.length : 1;
+            const done = Math.max(0, Number(item.completedCellsCount || 0));
+            return sum + Math.max(1, total - done);
+          }
+          return sum + 1;
+        }
+        return sum + 1; // 每一筆 updateCell 計為 1 格
+      }, 0);
     }
+
+    // ==========================================
+    // 試算表原始工項名稱嚴格對齊與容錯解析（杜絕差字／全半形空白寫入失敗）
+    // ==========================================
+    function normalizeTaskLooseKey(name) {
+      return String(name || '').replace(/[\s\u3000]+/g, '').trim();
+    }
+
+    function registerCanonicalTasksFromSites(siteList) {
+      if (!Array.isArray(siteList)) return;
+      siteList.forEach(s => {
+        if (!s || !s.name || !Array.isArray(s.tasks)) return;
+        canonicalSheetTasksMap.set(s.name, s.tasks.map(t => String(t)));
+      });
+    }
+
+    function resolveCanonicalTaskName(siteName, candidateTask) {
+      const rawCandidate = String(candidateTask ?? '');
+      if (!rawCandidate) return rawCandidate;
+      const sheetTasks = canonicalSheetTasksMap.get(siteName)
+        || sites.find(s => s && s.name === siteName)?.tasks
+        || [];
+      if (!Array.isArray(sheetTasks) || sheetTasks.length === 0) return rawCandidate;
+      // 1. 完全一致
+      if (sheetTasks.includes(rawCandidate)) return rawCandidate;
+      // 2. 去除前後空白後一致 → 回傳試算表原始字串
+      const trimmed = rawCandidate.trim();
+      const trimMatch = sheetTasks.find(t => String(t).trim() === trimmed);
+      if (trimMatch !== undefined) return trimMatch;
+      // 3. 容錯比對（忽略全半形空白差異）→ 回傳試算表原始字串
+      const looseKey = normalizeTaskLooseKey(rawCandidate);
+      if (looseKey) {
+        const looseMatch = sheetTasks.find(t => normalizeTaskLooseKey(t) === looseKey);
+        if (looseMatch !== undefined) return looseMatch;
+      }
+      return rawCandidate;
+    }
+
+    // 啟動時先以目前本地資料初始化基準，待 getAll 回來即以試算表原始字串完整覆蓋
+    registerCanonicalTasksFromSites(sites);
 
     function isDeviceOnline() {
       return typeof navigator === 'undefined' || navigator.onLine !== false;
@@ -1621,6 +1676,7 @@
         effectiveRows: taskSpec.effectiveRows || [],
         tasksToCreate: taskSpec.tasksToCreate || [],
         cellBaselines: taskSpec.cellBaselines || [],
+        completedCellsCount: 0,
         createdAt: nowTs,
         updatedAt: nowTs,
         state: 'queued'
@@ -1702,6 +1758,7 @@
       const sentTarget = { ...entry.target };
       const payloadDate = (sentTarget.status === 'none' || sentTarget.status === 'exempt') ? '' : (sentTarget.date || '');
       const payloadNote = String(sentTarget.note || '').trim();
+      const canonicalTask = resolveCanonicalTaskName(entry.siteName, entry.task);
 
       try {
         const res = await postGasJsonWithRetry(
@@ -1709,7 +1766,7 @@
             action: 'updateCell',
             siteName: entry.siteName,
             building: entry.building,
-            task: entry.task,
+            task: canonicalTask,
             floor: entry.floor,
             status: sentTarget.status,
             date: payloadDate,
@@ -1810,8 +1867,9 @@
         const reportCount = unifiedQueue.filter(x => x.type === 'resolveWorkerReport').length;
         const msgEl = document.getElementById('staleQueueConfirmMessage');
         const detailEl = document.getElementById('staleQueueConfirmDetail');
+        const totalPendingCells = getPendingQueueTotalCount();
         if (msgEl) {
-          msgEl.textContent = `偵測到先前有 ${unifiedQueue.length} 筆未上傳操作，是否立即補寫回試算表？`;
+          msgEl.textContent = `偵測到先前有 ${totalPendingCells} 筆未上傳操作，是否立即補寫回試算表？`;
         }
         if (detailEl) {
           const oldestDate = new Date(oldestTs);
@@ -1920,18 +1978,34 @@
           }
           const validSites = json.sites.filter(s => s && s.name && s.name !== '工班回報待審核' && !s.name.startsWith('[已完工]'));
           if (validSites.length > 0) {
-            const prevName = sites[activeSiteIdx]?.name;
+            // 嚴格以試算表 getAll 回傳之原始工項名稱作為唯一基準，不被舊快取覆蓋
+            registerCanonicalTasksFromSites(validSites);
+            const prevName = pendingViewStateRestore?.siteName || sites[activeSiteIdx]?.name;
             sites = applyRecentSiteOrder(validSites);
             if (!applyRequestedSiteIfPresent()) {
               const foundIdx = sites.findIndex(s => s.name === prevName);
               activeSiteIdx = foundIdx >= 0 ? foundIdx : 0;
             }
-            if (!sites[activeSiteIdx].tasks.includes(selectedTask)) {
-              selectedTask = sites[activeSiteIdx].tasks[0] || '銅門施打';
+            const curSite = sites[activeSiteIdx];
+            if (curSite) {
+              const resolvedSelTask = resolveCanonicalTaskName(curSite.name, selectedTask);
+              if (curSite.tasks.includes(resolvedSelTask)) {
+                selectedTask = resolvedSelTask;
+              } else {
+                selectedTask = curSite.tasks[0] || '銅門施打';
+              }
+              // 同步完成後重新對齊該案場持久化「顯示工項」篩選（自動納入新增工項、忽略已刪工項）
+              overviewVisibleTasksMap.delete(curSite.name);
+              loadPersistedVisibleTasksForSite(curSite);
             }
             saveLocal();
             renderAll();
-            if (activeSiteIdx === 0) scrollSiteTabsToFront();
+            if (pendingViewStateRestore && !pendingViewStateRestore.restoredAfterSync) {
+              applyPendingViewScrollRestore(true);
+            } else if (activeSiteIdx === 0) {
+              scrollSiteTabsToFront();
+            }
+            saveViewState();
             const now = new Date();
             const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
             updateSyncUI('connected', isReadonlyMode
@@ -2131,20 +2205,79 @@
     }
 
     // ==========================================
-    // 全工項總覽熱力圖「顯示工項」篩選（僅影響前端顯示，不改試算表）
+    // 全工項總覽熱力圖「顯示工項」篩選（localStorage 依案場持久化，重整不重置）
     // ==========================================
+    function getVisibleTasksStorageKey(siteName) {
+      return `${VISIBLE_TASKS_STORAGE_PREFIX}${siteName}`;
+    }
+
+    function savePersistedVisibleTasksForSite(siteName, selectedArr, knownAllTasks) {
+      if (!siteName) return;
+      const key = getVisibleTasksStorageKey(siteName);
+      try {
+        if (!Array.isArray(selectedArr) || selectedArr.length === 0 || selectedArr.length >= knownAllTasks.length) {
+          localStorage.removeItem(key);
+          return;
+        }
+        localStorage.setItem(key, JSON.stringify({
+          selected: selectedArr,
+          known: knownAllTasks
+        }));
+      } catch (e) {}
+    }
+
+    function loadPersistedVisibleTasksForSite(site) {
+      if (!site || !site.name) return null;
+      const allTasks = Array.isArray(site.tasks) ? site.tasks : [];
+      if (allTasks.length === 0) return null;
+      try {
+        const raw = localStorage.getItem(getVisibleTasksStorageKey(site.name));
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        const savedSelected = Array.isArray(parsed)
+          ? parsed
+          : (Array.isArray(parsed?.selected) ? parsed.selected : null);
+        const savedKnown = Array.isArray(parsed?.known) ? parsed.known : null;
+        if (!savedSelected || savedSelected.length === 0) return null;
+
+        const selectedSet = new Set(savedSelected.map(t => resolveCanonicalTaskName(site.name, t)));
+        const knownSet = savedKnown ? new Set(savedKnown.map(t => resolveCanonicalTaskName(site.name, t))) : null;
+
+        // 規則：已刪除的舊工項自動忽略；試算表新增未設定過的新工項預設顯示
+        const reconciled = allTasks.filter(t => {
+          if (selectedSet.has(t)) return true;
+          if (knownSet && !knownSet.has(t)) return true;
+          return false;
+        });
+
+        if (reconciled.length === 0 || reconciled.length >= allTasks.length) {
+          overviewVisibleTasksMap.delete(site.name);
+          return null;
+        }
+        const reconciledSet = new Set(reconciled);
+        overviewVisibleTasksMap.set(site.name, reconciledSet);
+        return reconciledSet;
+      } catch (e) {
+        return null;
+      }
+    }
+
     function getOverviewDisplayedTasks(site) {
       const allTasks = Array.isArray(site?.tasks) ? site.tasks : [];
-      if (!site || !overviewVisibleTasksMap.has(site.name)) {
+      if (!site) return allTasks;
+      let allowedSet = overviewVisibleTasksMap.get(site.name);
+      if (!allowedSet) {
+        allowedSet = loadPersistedVisibleTasksForSite(site);
+      }
+      if (!allowedSet) {
         return allTasks;
       }
-      const allowedSet = overviewVisibleTasksMap.get(site.name);
       const filtered = allTasks.filter(t => allowedSet.has(t));
       return filtered.length > 0 ? filtered : allTasks;
     }
 
     function isOverviewTasksFiltered(site) {
-      if (!site || !overviewVisibleTasksMap.has(site.name)) return false;
+      if (!site) return false;
       const allTasks = Array.isArray(site.tasks) ? site.tasks : [];
       const displayed = getOverviewDisplayedTasks(site);
       return displayed.length < allTasks.length;
@@ -2260,8 +2393,10 @@
       const allTasks = Array.isArray(site.tasks) ? site.tasks : [];
       if (selectedSet.size >= allTasks.length) {
         overviewVisibleTasksMap.delete(siteName);
+        savePersistedVisibleTasksForSite(siteName, allTasks, allTasks);
       } else {
         overviewVisibleTasksMap.set(siteName, new Set(selectedSet));
+        savePersistedVisibleTasksForSite(siteName, allTasks.filter(t => selectedSet.has(t)), allTasks);
       }
 
       // 若目前十字高亮的工項被隱藏，自動清除高亮
@@ -2529,6 +2664,7 @@
     function toggleOverviewMatrixMode() {
       overviewSubMode = overviewSubMode === 'matrix' ? 'bars' : 'matrix';
       renderAll();
+      saveViewState();
     }
 
     function toggleOverviewFloorExpand(bldg, floor) {
@@ -2796,18 +2932,126 @@
     }
 
     // ==========================================
+    // 瀏覽狀態持久化（重新整理後保持原案場、視角、顯示樣式、工項與捲動位置）
+    // ==========================================
+    function saveViewState() {
+      if (isReadonlyMode) return;
+      const site = sites[activeSiteIdx];
+      const payload = {
+        siteName: site?.name || '',
+        viewMode,
+        overviewSubMode,
+        selectedTask,
+        scrollY: Math.max(0, Math.round(window.scrollY || window.pageYOffset || 0)),
+        savedAt: Date.now()
+      };
+      const raw = JSON.stringify(payload);
+      try { sessionStorage.setItem(VIEW_STATE_STORAGE_KEY, raw); } catch (_) {}
+      try { localStorage.setItem(VIEW_STATE_STORAGE_KEY, raw); } catch (_) {}
+    }
+
+    function loadPersistedViewState() {
+      if (isReadonlyMode) return null;
+      let raw = null;
+      try { raw = sessionStorage.getItem(VIEW_STATE_STORAGE_KEY); } catch (_) {}
+      if (!raw) {
+        try { raw = localStorage.getItem(VIEW_STATE_STORAGE_KEY); } catch (_) {}
+      }
+      if (!raw) return null;
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return null;
+        return parsed;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function restoreViewStateBeforeSync() {
+      const saved = loadPersistedViewState();
+      if (!saved) return null;
+
+      if (saved.viewMode === 'single' || saved.viewMode === 'overview') {
+        viewMode = saved.viewMode;
+      }
+      if (saved.overviewSubMode === 'matrix' || saved.overviewSubMode === 'bars') {
+        overviewSubMode = saved.overviewSubMode;
+      }
+
+      if (!requestedSiteName && saved.siteName) {
+        const idx = sites.findIndex(s => s && s.name === saved.siteName);
+        if (idx >= 0) {
+          activeSiteIdx = idx;
+        }
+      }
+
+      const curSite = sites[activeSiteIdx];
+      if (curSite && saved.selectedTask) {
+        const resolved = resolveCanonicalTaskName(curSite.name, saved.selectedTask);
+        if (curSite.tasks.includes(resolved)) {
+          selectedTask = resolved;
+        } else if (curSite.tasks.length > 0) {
+          selectedTask = curSite.tasks[0];
+        }
+      }
+
+      pendingViewStateRestore = {
+        siteName: requestedSiteName || saved.siteName || '',
+        scrollY: Math.max(0, Number(saved.scrollY) || 0),
+        restoredAfterSync: false
+      };
+      return pendingViewStateRestore;
+    }
+
+    function applyPendingViewScrollRestore(markAfterSync = false) {
+      if (!pendingViewStateRestore) return;
+      const targetY = pendingViewStateRestore.scrollY || 0;
+      if (markAfterSync) {
+        pendingViewStateRestore.restoredAfterSync = true;
+      }
+      requestAnimationFrame(() => {
+        scrollActiveSiteTabIntoView(activeSiteIdx);
+        if (targetY > 0) {
+          window.scrollTo(0, targetY);
+          // 補一次短延遲還原以應對動態字體或 Sticky 高度微調
+          setTimeout(() => {
+            if (Math.abs((window.scrollY || 0) - targetY) > 40) {
+              window.scrollTo(0, targetY);
+            }
+          }, 120);
+        }
+      });
+    }
+
+    function setupViewStateListeners() {
+      window.addEventListener('scroll', () => {
+        if (viewStateScrollTimer) clearTimeout(viewStateScrollTimer);
+        viewStateScrollTimer = setTimeout(() => {
+          saveViewState();
+        }, 160);
+      }, { passive: true });
+      window.addEventListener('pagehide', () => saveViewState());
+      window.addEventListener('beforeunload', () => saveViewState());
+    }
+
+    // ==========================================
     // 互動操作事件
     // ==========================================
     function switchSite(idx) {
       activeSiteIdx = idx;
       activeMatrixCrosshair = null;
-      if (!sites[activeSiteIdx].tasks.includes(selectedTask)) {
-        selectedTask = sites[activeSiteIdx].tasks[0] || '銅門施打';
+      if (pendingViewStateRestore) pendingViewStateRestore.siteName = sites[activeSiteIdx]?.name || '';
+      const curSite = sites[activeSiteIdx];
+      if (curSite) {
+        const resolved = resolveCanonicalTaskName(curSite.name, selectedTask);
+        selectedTask = curSite.tasks.includes(resolved) ? resolved : (curSite.tasks[0] || '銅門施打');
+        loadPersistedVisibleTasksForSite(curSite);
       }
       renderAll();
+      saveViewState();
     }
 
-    function setViewMode(mode) {
+    function setViewMode(mode, skipSave = false) {
       viewMode = mode;
       const singleBtn = document.getElementById('modeSingleBtn');
       const overBtn = document.getElementById('modeOverviewBtn');
@@ -2819,11 +3063,14 @@
         singleBtn.className = 'px-3 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white transition';
       }
       renderAll();
+      if (!skipSave) saveViewState();
     }
 
     function selectTask(task) {
-      selectedTask = task;
+      const curSite = sites[activeSiteIdx];
+      selectedTask = curSite ? resolveCanonicalTaskName(curSite.name, task) : task;
       renderAll();
+      saveViewState();
     }
 
     // ==========================================
@@ -3483,8 +3730,11 @@
       if (sites[activeSiteIdx]?.name === siteObj.name && Array.isArray(manageTasksOrderDraft) && !manageTasksOrderDraft.includes(cleanName)) {
         manageTasksOrderDraft.push(cleanName);
       }
+      canonicalSheetTasksMap.set(siteObj.name, [...siteObj.tasks]);
       if (overviewVisibleTasksMap.has(siteObj.name)) {
-        overviewVisibleTasksMap.get(siteObj.name).add(cleanName);
+        const vis = overviewVisibleTasksMap.get(siteObj.name);
+        vis.add(cleanName);
+        savePersistedVisibleTasksForSite(siteObj.name, siteObj.tasks.filter(t => vis.has(t)), siteObj.tasks);
       }
     }
 
@@ -4365,6 +4615,17 @@
           overviewVisibleTasksMap.set(newName, overviewVisibleTasksMap.get(oldName));
           overviewVisibleTasksMap.delete(oldName);
         }
+        if (canonicalSheetTasksMap.has(oldName)) {
+          canonicalSheetTasksMap.set(newName, canonicalSheetTasksMap.get(oldName));
+          canonicalSheetTasksMap.delete(oldName);
+        }
+        try {
+          const oldFilterRaw = localStorage.getItem(getVisibleTasksStorageKey(oldName));
+          if (oldFilterRaw) {
+            localStorage.setItem(getVisibleTasksStorageKey(newName), oldFilterRaw);
+            localStorage.removeItem(getVisibleTasksStorageKey(oldName));
+          }
+        } catch (_) {}
         const recentOrder = getRecentSiteOrder().map(n => (n === oldName ? newName : n));
         const dedupOrder = [...new Set(recentOrder)];
         saveRecentSiteOrder(dedupOrder);
@@ -4933,6 +5194,8 @@
         }
 
         lastFailedTaskOrderSync = null;
+        canonicalSheetTasksMap.set(siteName, [...orderedTasks]);
+        saveLocal();
         if (!pendingTaskOrderSync) {
           updateManageTasksSyncStatusUI('synced');
           showToast('✅ 工項順序已自動同步至試算表');
@@ -5018,9 +5281,10 @@
           }
         }
 
-        // 同步更名該案場所有棟別的該工項並完整保留既有進度
+        // 同步更名該案場所有棟別的該工項、試算表原始字串對照、佇列項目與持久化篩選，完整保留既有進度
         const idx = site.tasks.indexOf(oldTaskName);
         if (idx >= 0) site.tasks[idx] = newTaskName;
+        canonicalSheetTasksMap.set(siteName, [...site.tasks]);
         const draftIdx = manageTasksOrderDraft.indexOf(oldTaskName);
         if (draftIdx >= 0) manageTasksOrderDraft[draftIdx] = newTaskName;
 
@@ -5031,6 +5295,17 @@
           }
         });
 
+        // 同步更新背景佇列中尚未送出之同工項名稱，避免送出舊名稱導致找不到欄位
+        let queueTouched = false;
+        unifiedQueue.forEach(qItem => {
+          if (qItem.type === 'updateCell' && qItem.siteName === siteName && qItem.task === oldTaskName) {
+            qItem.task = newTaskName;
+            qItem.key = `${qItem.siteName}|${qItem.building}|${qItem.floor}|${newTaskName}`;
+            queueTouched = true;
+          }
+        });
+        if (queueTouched) saveOfflineQueue();
+
         if (selectedTask === oldTaskName) {
           selectedTask = newTaskName;
         }
@@ -5040,9 +5315,11 @@
             vis.delete(oldTaskName);
             vis.add(newTaskName);
           }
+          savePersistedVisibleTasksForSite(siteName, site.tasks.filter(t => vis.has(t)), site.tasks);
         }
 
         promoteSiteToFront(siteName);
+        saveViewState();
         renderManageTasksList();
         closeRenameTaskModal();
         showToast(`✅ 已將工項「${oldTaskName}」更名為「${newTaskName}」`);
@@ -5133,6 +5410,7 @@
         }
 
         site.tasks = site.tasks.filter(t => t !== taskName);
+        canonicalSheetTasksMap.set(siteName, [...site.tasks]);
         manageTasksOrderDraft = manageTasksOrderDraft.filter(t => t !== taskName);
         (site.buildings || []).forEach(b => {
           if (site.data?.[b]?.[taskName]) {
@@ -5144,10 +5422,13 @@
           selectedTask = site.tasks[0] || '';
         }
         if (overviewVisibleTasksMap.has(siteName)) {
-          overviewVisibleTasksMap.get(siteName).delete(taskName);
+          const vis = overviewVisibleTasksMap.get(siteName);
+          vis.delete(taskName);
+          savePersistedVisibleTasksForSite(siteName, site.tasks.filter(t => vis.has(t)), site.tasks);
         }
 
         promoteSiteToFront(siteName);
+        saveViewState();
         renderManageTasksList();
         closeDeleteTaskModal();
         showToast(`🗑️ 已刪除工項「${taskName}」（試算表已還原為「補」欄）`);
@@ -7295,19 +7576,23 @@
           await new Promise(res => setTimeout(res, 180));
         }
 
-        // 2. 逐格寫入 updateCell（含 3 次重試；任一格失敗即中止且絕不消單）
+        // 2. 逐格寫入 updateCell（含 3 次重試；每寫完 1 格即即時扣除頂部剩餘格數；任一格失敗即中止且絕不消單）
         const totalCells = effectiveRows.length;
+        entry.completedCellsCount = 0;
+        updateBackgroundWriteStatusUI();
+
         for (let i = 0; i < totalCells; i++) {
           const r = effectiveRows[i];
           const dateVal = r.workDate || snapshot.workDate || getTodayMD();
           const noteVal = r.note || '';
+          const canonicalTask = resolveCanonicalTaskName(r.siteName, r.task);
 
           const cellRes = await postGasJsonWithRetry(
             {
               action: 'updateCell',
               siteName: r.siteName,
               building: r.building,
-              task: r.task,
+              task: canonicalTask,
               floor: r.floor,
               status: r.status,
               date: (r.status === 'none' || r.status === 'exempt') ? '' : dateVal,
@@ -7341,16 +7626,19 @@
 
           if (cellRes.notFound) {
             const floorDisp = /^\d+$/.test(String(r.floor)) ? `${r.floor}F` : r.floor;
-            notFoundItems.push(`${r.siteName} ${r.building} ${floorDisp} — ${r.task}`);
+            notFoundItems.push(`${r.siteName} ${r.building} ${floorDisp} — ${canonicalTask}`);
           } else {
             writtenSuccessCount++;
             if (r.siteName) {
               approvedSiteNames.push(r.siteName);
-              lastApprovedTask = r.task;
+              lastApprovedTask = canonicalTask;
             }
           }
 
+          // 每寫完 1 格即即時扣除頂部狀態列剩餘寫入格數（最後 1 格保留至 resolveWorkerReport 結案後歸零）
           if (i < totalCells - 1) {
+            entry.completedCellsCount = i + 1;
+            updateBackgroundWriteStatusUI();
             await new Promise(res => setTimeout(res, 120));
           }
         }
@@ -7547,11 +7835,14 @@
     }
 
     applyReadonlyModeUI();
+    restoreViewStateBeforeSync();
     applyRequestedSiteIfPresent();
     setupFacadeTouchGestures();
     setupStickyMatrixObservers();
     setupManageTasksDragSort();
-    setViewMode('overview');
+    setupViewStateListeners();
+    setViewMode(viewMode, true);
+    applyPendingViewScrollRestore(false);
     const hasRestoredOfflineQueue = initOfflineQueueOnLoad();
     if (!hasRestoredOfflineQueue && getEffectiveGasUrl()) {
       syncFromCloud();

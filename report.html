@@ -169,6 +169,30 @@
 
   </main>
 
+  <!-- 重複填入「已完工」樓層確認防呆 Modal -->
+  <div id="doneOverlapConfirmModal" class="fixed inset-0 z-[55] hidden bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-amber-400/70 w-full max-w-md rounded-2xl p-5 shadow-2xl space-y-3.5">
+      <div class="flex items-start gap-2.5">
+        <span class="text-xl leading-none mt-0.5">⚠️</span>
+        <div class="min-w-0">
+          <h3 class="text-base font-extrabold text-amber-300">偵測到「已完工」樓層重疊</h3>
+          <p id="doneOverlapSummary" class="text-xs sm:text-sm text-slate-200 leading-relaxed mt-1"></p>
+        </div>
+      </div>
+      <ul id="doneOverlapList" class="max-h-44 overflow-y-auto rounded-xl bg-slate-950/90 border border-slate-800 px-3.5 py-2.5 text-xs text-amber-200 space-y-1.5 list-disc pl-6"></ul>
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button type="button" onclick="closeDoneOverlapModal()"
+          class="tap-btn w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs sm:text-sm font-bold flex items-center justify-center gap-1">
+          <span>✏️</span><span>修改</span>
+        </button>
+        <button type="button" onclick="confirmProceedWithDoneOverlap()"
+          class="tap-btn w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-extrabold shadow flex items-center justify-center gap-1">
+          <span>✅</span><span>確認填入</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- 送出前預覽彙整圖卡 Modal（兩段式防呆確認） -->
   <div id="previewCardModal" class="fixed inset-0 z-50 hidden bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-slate-900 border border-orange-500/40 w-full max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col shadow-2xl">
@@ -369,7 +393,18 @@
     let pendingSubmitDraft = null;
     let isSubmittingReport = false;
     const WORKER_DRAFT_STORAGE_KEY = 'worker_report_draft';
+    const WORKER_CUSTOM_ITEMS_KEY = 'worker_custom_sites_tasks_v1';
     const OFFLINE_SAVED_ALERT_MSG = '⚠️ 工地訊號不穩，您的回報已暫存於手機！請移動至有訊號處點擊畫面頂部的「重新送出」按鈕。';
+    let pendingDoneOverlapDraft = null;
+
+    // 多筆填寫區塊低飽和柔和循環配色（霧藍灰 / 淡鼠尾草綠 / 淺暖米灰 / 淡薰衣草灰 / 淺霧青）
+    const BLOCK_CARD_THEMES = [
+      { bg: '#111a2b', border: '#263850', accent: '#628bb8', badgeBg: 'rgba(98, 139, 184, 0.2)', badgeBorder: 'rgba(128, 169, 212, 0.5)', badgeText: '#c3dcf5' },
+      { bg: '#111f1c', border: '#24413a', accent: '#5d9986', badgeBg: 'rgba(93, 153, 134, 0.2)', badgeBorder: 'rgba(125, 186, 166, 0.5)', badgeText: '#c1e5d8' },
+      { bg: '#1e1b16', border: '#40382c', accent: '#a89270', badgeBg: 'rgba(168, 146, 112, 0.2)', badgeBorder: 'rgba(196, 174, 140, 0.5)', badgeText: '#e6d8c0' },
+      { bg: '#191625', border: '#373050', accent: '#8c7eb8', badgeBg: 'rgba(140, 126, 184, 0.2)', badgeBorder: 'rgba(168, 154, 212, 0.5)', badgeText: '#d6cef2' },
+      { bg: '#101d23', border: '#223e4a', accent: '#5896a8', badgeBg: 'rgba(88, 150, 168, 0.2)', badgeBorder: 'rgba(120, 182, 200, 0.5)', badgeText: '#bee0eb' }
+    ];
 
     // 支援首次透過工務分享連結 ?api=... 自動寫入連線網址並清除網址列參數
     (function bootstrapApiFromQuery() {
@@ -433,12 +468,12 @@
       return true;
     }
 
-    // 篩選與剝離隱私欄位：只保留結構與「不必施作」座標對照（exemptMap），絕不保留施工進度/日期/備註/完成率
-    function extractExemptMapFromRawSite(rawSite) {
+    // 篩選與剝離隱私欄位：只保留結構、「不必施作(exemptMap)」與「已完工(doneMap)」座標對照，絕不保留日期/備註/完成率
+    function extractStatusMapFromRawSite(rawSite, mapPropName, targetStatus) {
       const map = {};
-      if (rawSite && rawSite.exemptMap && typeof rawSite.exemptMap === 'object') {
-        Object.keys(rawSite.exemptMap).forEach(b => {
-          const tObj = rawSite.exemptMap[b];
+      if (rawSite && rawSite[mapPropName] && typeof rawSite[mapPropName] === 'object') {
+        Object.keys(rawSite[mapPropName]).forEach(b => {
+          const tObj = rawSite[mapPropName][b];
           if (!tObj || typeof tObj !== 'object') return;
           Object.keys(tObj).forEach(t => {
             const fObj = tObj[t];
@@ -461,7 +496,7 @@
             const fObj = tObj[t];
             if (!fObj || typeof fObj !== 'object') return;
             Object.keys(fObj).forEach(f => {
-              if (fObj[f] && fObj[f].status === 'exempt') {
+              if (fObj[f] && fObj[f].status === targetStatus) {
                 map[b] = map[b] || {};
                 map[b][t] = map[b][t] || {};
                 map[b][t][f] = true;
@@ -473,6 +508,14 @@
       return map;
     }
 
+    function extractExemptMapFromRawSite(rawSite) {
+      return extractStatusMapFromRawSite(rawSite, 'exemptMap', 'exempt');
+    }
+
+    function extractDoneMapFromRawSite(rawSite) {
+      return extractStatusMapFromRawSite(rawSite, 'doneMap', 'done');
+    }
+
     function sanitizeSitesForWorker(rawSites) {
       if (!Array.isArray(rawSites)) return [];
       return rawSites
@@ -482,12 +525,160 @@
           buildings: Array.isArray(s.buildings) && s.buildings.length > 0 ? s.buildings : ['A棟', 'B棟'],
           floors: Array.isArray(s.floors) && s.floors.length > 0 ? s.floors : [...DEFAULT_FLOORS],
           tasks: Array.isArray(s.tasks) && s.tasks.length > 0 ? s.tasks : [...DEFAULT_TASKS],
-          exemptMap: extractExemptMapFromRawSite(s)
+          exemptMap: extractExemptMapFromRawSite(s),
+          doneMap: extractDoneMapFromRawSite(s)
         }));
+    }
+
+    // ==========================================
+    // 本機自訂工地與工項持久化（worker_custom_sites_tasks_v1）
+    // 確保新增工地或工項送出後按「再填一筆」立即可選，無需等後台核准
+    // ==========================================
+    function loadCustomWorkerItems() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(WORKER_CUSTOM_ITEMS_KEY) || 'null');
+        if (!raw || typeof raw !== 'object') return { sites: [], tasksBySite: {} };
+        return {
+          sites: Array.isArray(raw.sites) ? raw.sites : [],
+          tasksBySite: (raw.tasksBySite && typeof raw.tasksBySite === 'object') ? raw.tasksBySite : {}
+        };
+      } catch (e) {
+        return { sites: [], tasksBySite: {} };
+      }
+    }
+
+    function saveCustomWorkerItems(data) {
+      try {
+        localStorage.setItem(WORKER_CUSTOM_ITEMS_KEY, JSON.stringify(data));
+      } catch (e) {}
+    }
+
+    function saveCustomWorkerSite(siteObj) {
+      if (!siteObj || !isValidWorkerSiteName(siteObj.name)) return;
+      const cleanName = String(siteObj.name).trim();
+      const store = loadCustomWorkerItems();
+      const existIdx = store.sites.findIndex(s => s && s.name === cleanName);
+      const entry = {
+        name: cleanName,
+        buildings: Array.isArray(siteObj.buildings) && siteObj.buildings.length > 0 ? [...siteObj.buildings] : ['A棟'],
+        floors: Array.isArray(siteObj.floors) && siteObj.floors.length > 0 ? [...siteObj.floors] : [...DEFAULT_FLOORS],
+        tasks: Array.isArray(siteObj.tasks) && siteObj.tasks.length > 0 ? [...new Set(siteObj.tasks.map(t => String(t).trim()).filter(Boolean))] : [...DEFAULT_TASKS]
+      };
+      if (existIdx >= 0) {
+        store.sites[existIdx] = entry;
+      } else {
+        store.sites.push(entry);
+      }
+      saveCustomWorkerItems(store);
+    }
+
+    function saveCustomWorkerTask(siteName, taskName) {
+      const sName = String(siteName || '').trim();
+      const tName = String(taskName || '').trim();
+      if (!sName || !tName || tName === '補') return;
+      const store = loadCustomWorkerItems();
+      store.tasksBySite[sName] = Array.isArray(store.tasksBySite[sName]) ? store.tasksBySite[sName] : [];
+      if (!store.tasksBySite[sName].includes(tName)) {
+        store.tasksBySite[sName].push(tName);
+        saveCustomWorkerItems(store);
+      }
+    }
+
+    function mergeCustomWorkerItems(siteList) {
+      const merged = Array.isArray(siteList)
+        ? siteList.map(s => ({
+          ...s,
+          buildings: Array.isArray(s.buildings) ? [...s.buildings] : ['A棟', 'B棟'],
+          floors: Array.isArray(s.floors) ? [...s.floors] : [...DEFAULT_FLOORS],
+          tasks: Array.isArray(s.tasks) ? [...s.tasks] : [...DEFAULT_TASKS],
+          exemptMap: s.exemptMap || {},
+          doneMap: s.doneMap || {}
+        }))
+        : [];
+
+      const store = loadCustomWorkerItems();
+      // 1. 合併自訂案場（若雲端清單尚未出現）
+      store.sites.forEach(cs => {
+        if (!cs || !isValidWorkerSiteName(cs.name)) return;
+        const cleanName = String(cs.name).trim();
+        if (!merged.some(s => s.name === cleanName)) {
+          merged.push({
+            name: cleanName,
+            buildings: Array.isArray(cs.buildings) && cs.buildings.length > 0 ? [...cs.buildings] : ['A棟'],
+            floors: Array.isArray(cs.floors) && cs.floors.length > 0 ? [...cs.floors] : [...DEFAULT_FLOORS],
+            tasks: Array.isArray(cs.tasks) && cs.tasks.length > 0 ? [...cs.tasks] : [...DEFAULT_TASKS],
+            exemptMap: {},
+            doneMap: {}
+          });
+        }
+      });
+
+      // 2. 合併各案場自訂工項並去重
+      merged.forEach(site => {
+        const extraTasks = store.tasksBySite[site.name];
+        if (!Array.isArray(extraTasks) || extraTasks.length === 0) return;
+        extraTasks.forEach(t => {
+          const cleanT = String(t || '').trim();
+          if (cleanT && cleanT !== '補' && !site.tasks.includes(cleanT)) {
+            site.tasks.push(cleanT);
+          }
+        });
+      });
+
+      return merged;
+    }
+
+    function persistSubmittedCustomSitesAndTasks(submittedBlocks) {
+      if (!Array.isArray(submittedBlocks)) return;
+      submittedBlocks.forEach(b => {
+        const sName = String(b?.siteName || '').trim();
+        if (!sName) return;
+        let site = availableSites.find(s => s.name === sName);
+        if (!site && isValidWorkerSiteName(sName)) {
+          const newSiteObj = {
+            name: sName,
+            buildings: b.building ? [b.building] : ['A棟'],
+            floors: [...DEFAULT_FLOORS],
+            tasks: [...DEFAULT_TASKS],
+            exemptMap: {},
+            doneMap: {}
+          };
+          saveCustomWorkerSite(newSiteObj);
+          availableSites.push(newSiteObj);
+          site = newSiteObj;
+        }
+        (b.tasks || []).forEach(t => {
+          const cleanT = String(t || '').trim();
+          if (!cleanT || cleanT === '補') return;
+          if (site && !site.tasks.includes(cleanT)) {
+            site.tasks.push(cleanT);
+          }
+          saveCustomWorkerTask(sName, cleanT);
+        });
+      });
+      availableSites = mergeCustomWorkerItems(availableSites);
+      localStorage.setItem('worker_sites_structure_v1', JSON.stringify(availableSites));
     }
 
     function isTaskExemptAt(site, bldg, task, floor) {
       return Boolean(site?.exemptMap?.[bldg]?.[task]?.[floor]);
+    }
+
+    function isTaskDoneAt(site, bldg, task, floor) {
+      return Boolean(site?.doneMap?.[bldg]?.[task]?.[floor]);
+    }
+
+    function isFloorMarkedDoneForBlock(block, floor) {
+      const site = getSiteByName(block?.siteName);
+      if (!site || !block?.building) return false;
+      const selectedTasks = Array.isArray(block.tasks) ? block.tasks : [];
+      if (selectedTasks.length > 0) {
+        return selectedTasks.some(t => isTaskDoneAt(site, block.building, t, floor));
+      }
+      // 尚未點選工項時：若該層所有非免施作工項皆已完工，亦顯示低調「已完」標記
+      const siteTasks = Array.isArray(site.tasks) ? site.tasks : [];
+      const nonExemptTasks = siteTasks.filter(t => !isTaskExemptAt(site, block.building, t, floor));
+      return nonExemptTasks.length > 0 && nonExemptTasks.every(t => isTaskDoneAt(site, block.building, t, floor));
     }
 
     function getBlockTaskExemptInfo(block, task) {
@@ -519,22 +710,24 @@
       block.tasks = block.tasks.filter(t => !getBlockTaskExemptInfo(block, t).allExempt);
     }
 
-    // 從本機快取讀出純結構（若完全沒網路時仍可先顯示清單）
+    // 從本機快取讀出純結構並合併自訂工地／工項（若完全沒網路時仍可先顯示清單）
     function loadCachedSiteStructures() {
       try {
         const raw = JSON.parse(localStorage.getItem('worker_sites_structure_v1') || 'null');
-        if (Array.isArray(raw) && raw.length > 0) return sanitizeSitesForWorker(raw);
+        if (Array.isArray(raw) && raw.length > 0) return mergeCustomWorkerItems(sanitizeSitesForWorker(raw));
       } catch (e) {}
       try {
         const mainRaw = JSON.parse(localStorage.getItem('facade_sites_v2') || 'null');
-        if (Array.isArray(mainRaw) && mainRaw.length > 0) return sanitizeSitesForWorker(mainRaw);
+        if (Array.isArray(mainRaw) && mainRaw.length > 0) return mergeCustomWorkerItems(sanitizeSitesForWorker(mainRaw));
       } catch (e) {}
-      return [{
+      return mergeCustomWorkerItems([{
         name: '櫻花中山之櫻',
         buildings: ['A棟', 'B棟', 'C棟'],
         floors: [...DEFAULT_FLOORS],
-        tasks: [...DEFAULT_TASKS]
-      }];
+        tasks: [...DEFAULT_TASKS],
+        exemptMap: {},
+        doneMap: {}
+      }]);
     }
 
     function getSiteByName(name) {
@@ -623,7 +816,7 @@
         if (json && Array.isArray(json.sites)) {
           const sanitized = sanitizeSitesForWorker(json.sites);
           if (sanitized.length > 0) {
-            availableSites = sanitized;
+            availableSites = mergeCustomWorkerItems(sanitized);
             localStorage.setItem('worker_sites_structure_v1', JSON.stringify(availableSites));
             syncBlocksWithAvailableSites();
             renderBlocks();
@@ -851,8 +1044,16 @@
         return;
       }
 
-      // 全新工項：加入該筆清單（顯示於「＋ 新增施工工項」前方）並預設為已選取（綠色）
-      block.customTasks.push(taskName);
+      // 全新工項：立刻存入 localStorage（worker_custom_sites_tasks_v1）並合併至案場清單，
+      // 確保同次按「再填一筆」或送出後「繼續回報下一筆」皆立即可選，並預設為已選取（綠色）
+      saveCustomWorkerTask(block.siteName, taskName);
+      if (site && !site.tasks.includes(taskName)) {
+        site.tasks.push(taskName);
+        localStorage.setItem('worker_sites_structure_v1', JSON.stringify(availableSites));
+      }
+      if (!block.customTasks.includes(taskName)) {
+        block.customTasks.push(taskName);
+      }
       if (!block.tasks.includes(taskName)) {
         block.tasks.push(taskName);
       }
@@ -959,20 +1160,24 @@
           : [];
         const tasks = [...baseTasks, ...customTasks];
         const compactFloorText = formatCompactFloors(block.floors, floors);
+        const cardTheme = BLOCK_CARD_THEMES[bIdx % BLOCK_CARD_THEMES.length];
 
         return `
-          <section id="block-card-${block.id}" class="rounded-2xl bg-slate-900 border border-slate-800 p-4 shadow-lg space-y-4">
+          <section id="block-card-${block.id}"
+            style="background-color: ${cardTheme.bg}; border-color: ${cardTheme.border}; border-left-color: ${cardTheme.accent};"
+            class="rounded-2xl border border-l-4 p-4 shadow-lg space-y-4 transition-colors">
             <!-- 區塊標題與刪除 -->
-            <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
-              <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-extrabold">
-                  第 ${bIdx + 1} 筆回報
+            <div class="flex items-center justify-between border-b pb-2.5" style="border-color: ${cardTheme.border};">
+              <div class="flex items-center gap-2 min-w-0">
+                <span style="background-color: ${cardTheme.badgeBg}; border-color: ${cardTheme.badgeBorder}; color: ${cardTheme.badgeText};"
+                  class="px-2.5 py-0.5 rounded-lg border text-xs font-extrabold shrink-0">
+                  第 ${bIdx + 1} 筆
                 </span>
-                <span class="text-xs text-slate-400 truncate">${escapeHtml(block.siteName || '請選擇案場')}</span>
+                <span class="text-xs text-slate-300 font-semibold truncate">${escapeHtml(block.siteName || '請選擇案場')}</span>
               </div>
               ${blocks.length > 1 ? `
                 <button onclick="removeReportBlock(${block.id})" type="button"
-                  class="px-2.5 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 text-xs font-bold">
+                  class="px-2.5 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 text-xs font-bold shrink-0">
                   ✕ 刪除此筆
                 </button>
               ` : ''}
@@ -1069,18 +1274,22 @@
                 ` : ''}
               </div>
 
-              <!-- 逐層多選按鈕格線 -->
+              <!-- 逐層多選按鈕格線（已完工樓層顯示低調「已完」小標記，不鎖死仍可點選） -->
               <div class="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
                 ${reversedFloors.map(f => {
                   const selected = block.floors.includes(f);
+                  const isDone = isFloorMarkedDoneForBlock(block, f);
                   return `
                     <button type="button" onclick="toggleBlockFloor(${block.id}, '${escapeHtml(f)}')"
-                      class="tap-btn min-h-[40px] px-2 py-2 rounded-xl border text-xs font-mono font-bold ${
+                      class="tap-btn min-h-[42px] px-1.5 py-1.5 rounded-xl border text-xs font-mono font-bold flex flex-col items-center justify-center leading-tight ${
                         selected
                           ? 'bg-emerald-500 border-emerald-300 text-slate-950 shadow-sm'
-                          : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'
+                          : (isDone
+                            ? 'bg-slate-800/85 border-emerald-500/35 text-slate-200 hover:bg-slate-700'
+                            : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700')
                       }">
-                      ${escapeHtml(formatFloorLabel(f))}
+                      <span>${escapeHtml(formatFloorLabel(f))}</span>
+                      ${isDone ? `<span class="text-[9px] font-sans font-bold leading-none mt-0.5 ${selected ? 'text-slate-900/80' : 'text-emerald-400/80'}">已完</span>` : ''}
                     </button>
                   `;
                 }).join('')}
@@ -1364,10 +1573,63 @@
       showToast('🗑️ 已清除本機暫存回報');
     }
 
-    function openPreviewCardModal() {
-      const draft = buildValidatedDraft();
-      if (!draft) return;
+    function findDoneFloorOverlapsInDraft(draft) {
+      const overlaps = [];
+      if (!draft || !Array.isArray(draft.preparedBlocks)) return overlaps;
 
+      draft.preparedBlocks.forEach(pb => {
+        const site = getSiteByName(pb.siteName);
+        if (!site) return;
+        const siteFloors = site.floors || DEFAULT_FLOORS;
+        (pb.tasks || []).forEach(task => {
+          const doneFloors = (pb.floors || []).filter(f => isTaskDoneAt(site, pb.building, task, f));
+          if (doneFloors.length > 0) {
+            overlaps.push({
+              siteName: pb.siteName,
+              building: pb.building,
+              task,
+              doneFloors,
+              floorText: formatCompactFloors(doneFloors, siteFloors)
+            });
+          }
+        });
+      });
+      return overlaps;
+    }
+
+    function openDoneOverlapModal(draft, overlaps) {
+      pendingDoneOverlapDraft = draft;
+      const summaryEl = document.getElementById('doneOverlapSummary');
+      const listEl = document.getElementById('doneOverlapList');
+      if (summaryEl) {
+        if (overlaps.length === 1) {
+          const ov = overlaps[0];
+          summaryEl.textContent = `${ov.building} ${ov.floorText}（${ov.task}）在總表中已標記為「已完工」，是否確認重複填入？`;
+        } else {
+          summaryEl.textContent = `以下 ${overlaps.length} 組所選樓層在總表中已標記為「已完工」，是否確認重複填入？`;
+        }
+      }
+      if (listEl) {
+        listEl.innerHTML = overlaps.map(ov =>
+          `<li><strong class="text-white">${escapeHtml(ov.siteName)} ${escapeHtml(ov.building)} ${escapeHtml(ov.floorText)}</strong> — ${escapeHtml(ov.task)}（已完工）</li>`
+        ).join('');
+      }
+      document.getElementById('doneOverlapConfirmModal').classList.remove('hidden');
+    }
+
+    function closeDoneOverlapModal() {
+      document.getElementById('doneOverlapConfirmModal').classList.add('hidden');
+      pendingDoneOverlapDraft = null;
+    }
+
+    function confirmProceedWithDoneOverlap() {
+      const draft = pendingDoneOverlapDraft;
+      closeDoneOverlapModal();
+      if (!draft) return;
+      showPreviewCardModalForDraft(draft);
+    }
+
+    function showPreviewCardModalForDraft(draft) {
       const previewCanvas = ReportCard.renderCardCanvas({
         title: '工程施工進度回報單',
         badgeText: '送出前預覽',
@@ -1398,6 +1660,20 @@
       document.getElementById('btnBackToEdit').disabled = false;
       document.getElementById('btnConfirmSubmitLabel').textContent = '✅ 確認無誤並送出';
       document.getElementById('previewCardModal').classList.remove('hidden');
+    }
+
+    function openPreviewCardModal() {
+      const draft = buildValidatedDraft();
+      if (!draft) return;
+
+      // 送出前自動比對是否涵蓋總表中已標記為「已完工（done）」的樓層
+      const overlaps = findDoneFloorOverlapsInDraft(draft);
+      if (overlaps.length > 0) {
+        openDoneOverlapModal(draft, overlaps);
+        return;
+      }
+
+      showPreviewCardModalForDraft(draft);
     }
 
     function closePreviewCardModal() {
@@ -1477,6 +1753,9 @@
     function handleSubmitSuccess(draftPayload, json) {
       const { reporter, workDate, blocks: submittedBlocks } = draftPayload;
 
+      // 立即將本次新增的自訂工地與工項存入 localStorage 並合併至 availableSites，確保「繼續回報下一筆」立即可選
+      persistSubmittedCustomSitesAndTasks(submittedBlocks);
+
       // 送出確認成功後才清除本機暫存草稿並隱藏頂部橫幅
       clearPendingReportDraft();
 
@@ -1541,6 +1820,7 @@
       btnConfirm.classList.add('opacity-75');
       btnLabel.textContent = '傳送中...';
 
+      persistSubmittedCustomSitesAndTasks(preparedBlocks);
       savePendingReportDraft(draftPayload);
 
       try {
@@ -2018,21 +2298,26 @@
           throw new Error(json?.message || '試算表建立案場失敗');
         }
 
+        const longestFloors = buildingsPayload.reduce(
+          (acc, b) => (b.floors.length > acc.length ? b.floors : acc),
+          buildingsPayload[0].floors
+        );
+        const newSiteStruct = {
+          name: siteName,
+          buildings: buildingsPayload.map(b => b.name),
+          floors: [...longestFloors],
+          tasks: [...tasksPayload],
+          exemptMap: {},
+          doneMap: {}
+        };
+        saveCustomWorkerSite(newSiteStruct);
+
         btnLabel.textContent = '載入最新案場...';
         await loadSitesFromCloud(false);
 
-        // 若剛建好尚未出現在雲端清單（極端快取延遲），先補進本機結構避免中斷填報
+        // 若剛建好尚未出現在雲端清單（極端快取延遲），確保已補進本機結構避免中斷填報
         if (!availableSites.some(s => s.name === siteName)) {
-          const longestFloors = buildingsPayload.reduce(
-            (acc, b) => (b.floors.length > acc.length ? b.floors : acc),
-            buildingsPayload[0].floors
-          );
-          availableSites.push({
-            name: siteName,
-            buildings: buildingsPayload.map(b => b.name),
-            floors: [...longestFloors],
-            tasks: [...tasksPayload]
-          });
+          availableSites.push(newSiteStruct);
           localStorage.setItem('worker_sites_structure_v1', JSON.stringify(availableSites));
         }
 
