@@ -17,6 +17,16 @@
   const WEEKDAYS = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
   const RECENT_WINDOW_DAYS = 30;
 
+  // 與工班回報頁「再添一筆」同款低飽和柔和循環配色（霧藍灰 / 淡鼠尾草綠 / 淺暖米灰 / 淡薰衣草灰 / 淺霧青）
+  // 同一工作日之所有圖卡同色，不同工作日依序切換不同柔和底色與左側微色條
+  const DAY_GROUP_THEMES = [
+    { bg: '#111a2b', headerBg: '#162238', footerBg: '#0d1524', border: '#263850', accent: '#628bb8', badgeBg: 'rgba(98, 139, 184, 0.2)', badgeBorder: 'rgba(128, 169, 212, 0.5)', badgeText: '#c3dcf5' },
+    { bg: '#111f1c', headerBg: '#162925', footerBg: '#0d1916', border: '#24413a', accent: '#5d9986', badgeBg: 'rgba(93, 153, 134, 0.2)', badgeBorder: 'rgba(125, 186, 166, 0.5)', badgeText: '#c1e5d8' },
+    { bg: '#1e1b16', headerBg: '#27231c', footerBg: '#16130f', border: '#40382c', accent: '#a89270', badgeBg: 'rgba(168, 146, 112, 0.2)', badgeBorder: 'rgba(196, 174, 140, 0.5)', badgeText: '#e6d8c0' },
+    { bg: '#191625', headerBg: '#221d33', footerBg: '#13101d', border: '#373050', accent: '#8c7eb8', badgeBg: 'rgba(140, 126, 184, 0.2)', badgeBorder: 'rgba(168, 154, 212, 0.5)', badgeText: '#d6cef2' },
+    { bg: '#101d23', headerBg: '#152730', footerBg: '#0c161b', border: '#223e4a', accent: '#5896a8', badgeBg: 'rgba(88, 150, 168, 0.2)', badgeBorder: 'rgba(120, 182, 200, 0.5)', badgeText: '#bee0eb' }
+  ];
+
   function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -428,9 +438,9 @@
 
       mount.innerHTML = `
         <div class="flex flex-col min-h-0">
-          <!-- 頂部凍結篩選列（深色客製化工地選單 + 放大鏡搜尋 + 全部/本月/本週 + 同排月曆小 Icon） -->
+          <!-- 頂部凍結篩選列（深色客製化工地選單 + 放大鏡搜尋 + 月曆 Icon / 全部・本月・本週 + 重新整理） -->
           <div class="sticky ${stickyTopClass} z-20 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-2.5 space-y-2">
-            <!-- 第一列：深色客製化工地選單 ＋ 放大鏡搜尋 Icon ＋ 重整按鈕 -->
+            <!-- 第一列：深色客製化工地選單 ＋ 放大鏡搜尋 Icon ＋ 月曆小 Icon -->
             <div id="${uid}_sitePickerWrap" class="relative flex items-center gap-1.5">
               <button type="button" id="${uid}_siteTrigger" aria-haspopup="listbox" aria-expanded="false"
                 class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#0f172a] hover:bg-[#1e293b] border border-slate-700 focus:border-sky-400 focus:outline-none text-xs sm:text-sm font-bold text-white flex items-center justify-between gap-2 transition text-left">
@@ -449,11 +459,27 @@
                 </svg>
               </button>
 
-              <!-- 重新整理按鈕 -->
-              <button type="button" id="${uid}_btnRefresh" title="重新載入紀錄" aria-label="重新載入紀錄"
-                class="shrink-0 h-9 px-2.5 sm:px-3 rounded-xl bg-[#1e293b] hover:bg-slate-700 active:scale-95 transition border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1">
-                <span>🔄</span><span class="hidden sm:inline">重整</span>
-              </button>
+              <!-- 月曆小 Icon（選定日期後高亮顯示日期並附 ✕ 清除） -->
+              <div class="shrink-0 flex items-center">
+                <div id="${uid}_calPill" class="h-9 flex items-center rounded-xl border border-slate-700 bg-[#1e293b] text-slate-200 transition overflow-hidden">
+                  <div id="${uid}_calTriggerWrap" title="選擇指定日期"
+                    class="relative w-9 h-9 flex items-center justify-center cursor-pointer hover:bg-slate-700/80 transition">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                      <line x1="16" y1="2" x2="16" y2="6"></line>
+                      <line x1="8" y1="2" x2="8" y2="6"></line>
+                      <line x1="3" y1="10" x2="21" y2="10"></line>
+                    </svg>
+                    <span id="${uid}_calDateText" class="hidden font-mono text-xs font-extrabold whitespace-nowrap"></span>
+                    <input type="date" id="${uid}_dateInput" aria-label="選擇指定日期"
+                      class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                  </div>
+                  <button type="button" id="${uid}_btnClearDate" title="清除指定日期" aria-label="清除指定日期"
+                    class="hidden h-9 px-2 text-xs font-extrabold border-l border-sky-400/40 hover:bg-sky-400/20 transition leading-none">
+                    ✕
+                  </button>
+                </div>
+              </div>
 
               <!-- 深色客製化工地選單彈出層 -->
               <div id="${uid}_siteDropdown" role="listbox"
@@ -476,7 +502,7 @@
               </div>
             </div>
 
-            <!-- 第二列：左側「全部 / 本月 / 本週」快捷膠囊 ＋ 右側精巧月曆小 Icon -->
+            <!-- 第二列：左側「全部 / 本月 / 本週」快捷膠囊 ＋ 右側重新整理按鈕 -->
             <div class="flex items-center justify-between gap-2">
               <div id="${uid}_quickBar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 <button type="button" data-qrange="all" class="rh-qbtn px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition">全部</button>
@@ -484,27 +510,11 @@
                 <button type="button" data-qrange="week" class="rh-qbtn px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition">本週</button>
               </div>
 
-              <!-- 同排最右側：月曆小 Icon（選定日期後高亮顯示日期並附 ✕ 清除） -->
-              <div class="shrink-0 flex items-center">
-                <div id="${uid}_calPill" class="flex items-center rounded-lg border border-slate-700 bg-slate-800/90 text-slate-200 transition overflow-hidden">
-                  <div id="${uid}_calTriggerWrap" title="選擇指定日期"
-                    class="relative flex items-center gap-1.5 px-2.5 py-1.5 cursor-pointer hover:bg-slate-700/80 transition">
-                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-                      <line x1="16" y1="2" x2="16" y2="6"></line>
-                      <line x1="8" y1="2" x2="8" y2="6"></line>
-                      <line x1="3" y1="10" x2="21" y2="10"></line>
-                    </svg>
-                    <span id="${uid}_calDateText" class="hidden font-mono text-xs font-extrabold whitespace-nowrap"></span>
-                    <input type="date" id="${uid}_dateInput" aria-label="選擇指定日期"
-                      class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
-                  </div>
-                  <button type="button" id="${uid}_btnClearDate" title="清除指定日期" aria-label="清除指定日期"
-                    class="hidden px-2 py-1.5 text-xs font-extrabold border-l border-sky-400/40 hover:bg-sky-400/20 transition leading-none">
-                    ✕
-                  </button>
-                </div>
-              </div>
+              <!-- 重新整理按鈕 -->
+              <button type="button" id="${uid}_btnRefresh" title="重新載入紀錄" aria-label="重新載入紀錄"
+                class="shrink-0 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 active:scale-95 transition border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1 whitespace-nowrap">
+                <span>🔄</span><span>重整</span>
+              </button>
             </div>
 
             <!-- 精簡狀態與統計摘要列 -->
@@ -988,6 +998,7 @@
       }
 
       const calPill = document.getElementById(`${uid}_calPill`);
+      const calTriggerWrap = document.getElementById(`${uid}_calTriggerWrap`);
       const calDateText = document.getElementById(`${uid}_calDateText`);
       const btnClearDate = document.getElementById(`${uid}_btnClearDate`);
       const dateInput = document.getElementById(`${uid}_dateInput`);
@@ -997,11 +1008,16 @@
         dateInput.value = state.specificDate;
       }
       if (calPill) {
-        calPill.className = `flex items-center rounded-lg border transition overflow-hidden ${
+        calPill.className = `h-9 flex items-center rounded-xl border transition overflow-hidden ${
           hasDate
             ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm'
-            : 'bg-slate-800/90 border-slate-700 text-slate-200'
+            : 'bg-[#1e293b] border-slate-700 text-slate-200'
         }`;
+      }
+      if (calTriggerWrap) {
+        calTriggerWrap.className = hasDate
+          ? 'relative h-9 flex items-center gap-1 px-2.5 cursor-pointer hover:bg-sky-400/15 transition'
+          : 'relative w-9 h-9 flex items-center justify-center cursor-pointer hover:bg-slate-700/80 transition';
       }
       if (calDateText) {
         calDateText.textContent = hasDate ? formatShortMD(state.specificDate) : '';
@@ -1115,13 +1131,14 @@
         dayMap.get(card.dateIso).items.push({ card, flatIdx });
       });
 
-      const timelineHtml = dayGroups.map(dg => {
+      const timelineHtml = dayGroups.map((dg, dayIdx) => {
+        const dayTheme = DAY_GROUP_THEMES[dayIdx % DAY_GROUP_THEMES.length];
+
         const cardsHtml = dg.items.map(({ card, flatIdx }) => {
           const isPending = card.reviewState === 'pending';
           const topAccentCls = isPending
             ? 'bg-gradient-to-r from-orange-500 via-amber-400 to-orange-500'
             : 'bg-gradient-to-r from-emerald-600 via-emerald-400 to-teal-500';
-          const cardBorderCls = isPending ? 'border-amber-500/45' : 'border-emerald-500/35';
 
           const reviewBadgeHtml = isPending
             ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-300 text-[11px] font-extrabold whitespace-nowrap">🟡 待審核</span>'
@@ -1130,15 +1147,15 @@
           // 中央格線明細表：嚴格依序「樓層 → 項目 → 狀態」
           const tableRowsHtml = card.taskEntries.map((te, rowIdx) => {
             const stInfo = getWorkStatusBadge(te.status);
-            const rowBgCls = rowIdx % 2 === 1 ? 'bg-slate-900/45' : 'bg-slate-950/65';
+            const rowStyle = rowIdx % 2 === 1 ? 'background-color: rgba(255, 255, 255, 0.03);' : '';
             return `
-              <tr class="${rowBgCls}">
-                <td class="py-2 px-2 sm:px-2.5 border-r border-slate-800/85 align-middle">
+              <tr style="${rowStyle}">
+                <td class="py-2 px-2 sm:px-2.5 border-r align-middle" style="border-color: ${dayTheme.border};">
                   ${te.floorSummary
                     ? `<span class="inline-block px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/40 font-mono text-[11px] sm:text-xs font-extrabold text-sky-200 leading-tight break-words">${escapeHtml(te.floorSummary)}</span>`
                     : '<span class="text-[11px] text-slate-500">—</span>'}
                 </td>
-                <td class="py-2 px-2 sm:px-2.5 border-r border-slate-800/85 align-middle">
+                <td class="py-2 px-2 sm:px-2.5 border-r align-middle" style="border-color: ${dayTheme.border};">
                   <span class="text-xs sm:text-sm font-extrabold text-white leading-snug break-words">${escapeHtml(te.task)}</span>
                 </td>
                 <td class="py-2 px-1.5 sm:px-2 text-center align-middle">
@@ -1158,21 +1175,23 @@
             : '';
 
           const noteHtml = card.noteText
-            ? `<div class="px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-slate-800 text-xs text-slate-200 leading-relaxed whitespace-pre-wrap break-words"><span class="text-slate-400 font-bold">備註：</span>${escapeHtml(card.noteText)}</div>`
+            ? `<div class="px-2.5 py-1.5 rounded-lg border text-xs text-slate-200 leading-relaxed whitespace-pre-wrap break-words" style="background-color: rgba(2, 6, 23, 0.45); border-color: ${dayTheme.border};"><span class="text-slate-400 font-bold">備註：</span>${escapeHtml(card.noteText)}</div>`
             : '';
 
           const displayWorkDate = card.workDate || formatShortMD(card.dateIso) || card.dateIso;
 
           return `
-            <article class="rounded-2xl bg-[#0c1426] border ${cardBorderCls} shadow-lg overflow-hidden">
+            <article style="background-color: ${dayTheme.bg}; border-color: ${dayTheme.border}; border-left-color: ${dayTheme.accent};"
+              class="rounded-2xl border border-l-4 shadow-lg overflow-hidden transition-colors">
               <!-- 簽認單頂部品牌色條 -->
-              <div class="h-1.5 ${topAccentCls}"></div>
+              <div class="h-1 ${topAccentCls}"></div>
 
               <!-- 圖卡頂部標題橫幅：左側 [案場] + [棟別]，右側 審核徽章 + 時間 -->
-              <div class="px-3.5 py-2.5 bg-[#111c33] border-b border-slate-700/80 flex flex-wrap items-center justify-between gap-2">
+              <div class="px-3.5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2"
+                style="background-color: ${dayTheme.headerBg}; border-color: ${dayTheme.border};">
                 <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
                   <span class="text-xs sm:text-sm font-black text-white tracking-wide truncate max-w-[210px]">【${escapeHtml(card.siteName)}】</span>
-                  ${card.building ? `<span class="px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/50 text-xs font-extrabold text-sky-200 shrink-0">${escapeHtml(card.building)}</span>` : ''}
+                  ${card.building ? `<span class="px-2 py-0.5 rounded-md border text-xs font-extrabold shrink-0" style="background-color: ${dayTheme.badgeBg}; border-color: ${dayTheme.badgeBorder}; color: ${dayTheme.badgeText};">${escapeHtml(card.building)}</span>` : ''}
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                   ${reviewBadgeHtml}
@@ -1182,16 +1201,16 @@
 
               <!-- 圖卡中央格線明細表（嚴格依序：樓層 → 項目 → 狀態） -->
               <div class="p-2.5 sm:p-3">
-                <div class="rounded-xl border border-slate-700/80 overflow-hidden bg-slate-950/75">
+                <div class="rounded-xl border overflow-hidden" style="border-color: ${dayTheme.border}; background-color: rgba(2, 6, 23, 0.32);">
                   <table class="w-full border-collapse text-left">
                     <thead>
-                      <tr class="bg-slate-900/95 border-b border-slate-700/85 text-[11px] font-extrabold text-slate-400 tracking-wider">
-                        <th class="py-1.5 px-2 sm:px-2.5 border-r border-slate-800/90 w-[26%] sm:w-[22%] whitespace-nowrap">樓層</th>
-                        <th class="py-1.5 px-2 sm:px-2.5 border-r border-slate-800/90">項目</th>
+                      <tr class="border-b text-[11px] font-extrabold text-slate-300 tracking-wider" style="background-color: rgba(2, 6, 23, 0.42); border-color: ${dayTheme.border};">
+                        <th class="py-1.5 px-2 sm:px-2.5 border-r w-[26%] sm:w-[22%] whitespace-nowrap" style="border-color: ${dayTheme.border};">樓層</th>
+                        <th class="py-1.5 px-2 sm:px-2.5 border-r" style="border-color: ${dayTheme.border};">項目</th>
                         <th class="py-1.5 px-1.5 sm:px-2 text-center w-[30%] sm:w-[25%] whitespace-nowrap">狀態</th>
                       </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-800/90">
+                    <tbody class="divide-y" style="border-color: ${dayTheme.border};">
                       ${tableRowsHtml}
                     </tbody>
                   </table>
@@ -1199,7 +1218,7 @@
               </div>
 
               <!-- 圖卡底部簽認資訊列 ＋ 補下載 PNG 圖卡按鈕 -->
-              <div class="px-3.5 py-2.5 bg-slate-900/75 border-t border-slate-800/90 space-y-2">
+              <div class="px-3.5 py-2.5 border-t space-y-2" style="background-color: ${dayTheme.footerBg}; border-color: ${dayTheme.border};">
                 ${noteHtml}
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex items-center gap-x-2.5 gap-y-1 flex-wrap text-[11px] text-slate-300 min-w-0">
@@ -1208,7 +1227,8 @@
                     ${photoHtml}
                   </div>
                   <button type="button" data-download-card-idx="${flatIdx}"
-                    class="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#1e293b] hover:bg-slate-700 active:scale-95 transition border border-slate-600/80 text-[11px] font-extrabold text-sky-200 flex items-center gap-1 shadow-sm">
+                    class="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 active:scale-95 transition border text-[11px] font-extrabold flex items-center gap-1 shadow-sm"
+                    style="border-color: ${dayTheme.badgeBorder}; color: ${dayTheme.badgeText};">
                     <span>📥</span><span>下載圖卡</span>
                   </button>
                 </div>
@@ -1220,12 +1240,12 @@
         return `
           <section class="space-y-2.5">
             <div class="flex items-center gap-2 px-1">
-              <span class="w-2.5 h-2.5 rounded-full bg-sky-400 ring-4 ring-sky-400/20 shrink-0"></span>
-              <h4 class="text-xs sm:text-sm font-extrabold text-sky-200 tracking-wide">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${dayTheme.accent}; box-shadow: 0 0 0 4px ${dayTheme.badgeBg};"></span>
+              <h4 class="text-xs sm:text-sm font-extrabold tracking-wide" style="color: ${dayTheme.badgeText};">
                 ${escapeHtml(formatDateHeader(dg.dateIso))}｜共 ${dg.items.length} 筆回報
               </h4>
             </div>
-            <div class="space-y-3 pl-1 border-l-2 border-slate-800 ml-1">
+            <div class="space-y-3 pl-2 border-l-2 ml-1" style="border-color: ${dayTheme.border};">
               ${cardsHtml}
             </div>
           </section>
