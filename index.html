@@ -13,6 +13,7 @@
   <title>工地立面施工進度色塊看板</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="report-card.js"></script>
+  <script src="report-history.js"></script>
   <style>
     * { -webkit-tap-highlight-color: transparent; }
     body {
@@ -204,7 +205,7 @@
       </div>
     </div>
 
-    <!-- 第 1 層：精簡膠囊快捷工具列（案場管理 / 待審核回報 / 上傳進度截圖） -->
+    <!-- 第 1 層：精簡膠囊快捷工具列（案場管理 / 待審核回報 / 回報紀錄） -->
     <div id="topActionToolbar" class="max-w-6xl mx-auto mt-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
       <button onclick="openSiteManageModal()" id="btnSiteManage"
         class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-emerald-300 border border-emerald-500/40 flex items-center justify-center gap-1 whitespace-nowrap">
@@ -219,12 +220,11 @@
         <span id="pendingCountBadge" class="px-1.5 py-0.5 rounded-full bg-slate-700 text-slate-300 text-[11px] font-extrabold leading-none min-w-[20px] text-center">0</span>
       </button>
 
-      <button onclick="triggerProgressImagePicker()" id="btnUploadScreenshot"
-        class="shrink-0 px-2 sm:px-2.5 py-1 rounded-lg bg-sky-600/90 hover:bg-sky-500 active:scale-[0.98] transition text-[10px] sm:text-[11px] font-bold text-white shadow-sm border border-sky-400/40 flex items-center justify-center gap-1 whitespace-nowrap">
-        <span class="text-[9px] sm:text-[10px] leading-none">📷</span>
-        <span>上傳進度截圖</span>
+      <button onclick="openReportHistoryModal()" id="btnReportHistory"
+        class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 active:scale-[0.98] transition text-[11px] sm:text-xs font-bold text-sky-200 border border-sky-400/50 flex items-center justify-center gap-1 whitespace-nowrap">
+        <span class="leading-none">📜</span>
+        <span>回報紀錄</span>
       </button>
-      <input type="file" id="progressImageInput" accept="image/*" onchange="handleProgressImageSelected(event)" class="hidden" />
     </div>
 
     <!-- 第 2 層：工地檢索放大鏡按鈕 ＋ 醒目大按鈕高度多工地分頁列 -->
@@ -563,67 +563,22 @@
     </div>
   </div>
 
-  <!-- AI 截圖上傳與辨識載入遮罩 -->
-  <div id="aiLoadingOverlay" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-sky-500/40 w-full max-w-sm rounded-2xl p-5 shadow-2xl flex flex-col items-center text-center gap-3">
-      <div class="w-12 h-12 rounded-full border-4 border-slate-700 border-t-sky-400 spin-loader"></div>
-      <img id="aiLoadingPreview" src="" alt="上傳預覽" class="hidden w-28 h-28 object-cover rounded-xl border border-slate-700 shadow" />
-      <div>
-        <h3 id="aiLoadingTitle" class="text-sm font-bold text-white">正在備份至雲端並進行 AI 辨識...</h3>
-        <p id="aiLoadingSub" class="text-xs text-slate-400 mt-1">圖片已壓縮傳送，請稍候數秒</p>
-      </div>
-    </div>
-  </div>
-
-  <!-- AI 辨識結果：進度更新確認清單 Modal（防呆機制） -->
-  <div id="aiConfirmModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-slate-900 border border-slate-700 w-full max-w-2xl rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl">
-      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+  <!-- 回報紀錄總表 Modal（已核准與待審核時間軸，預設極速載入近 30 天） -->
+  <div id="reportHistoryModal" onclick="if (event.target === this) closeReportHistoryModal()"
+    class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-sky-500/40 w-full max-w-2xl rounded-t-2xl sm:rounded-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
         <div class="min-w-0">
-          <h3 class="text-base font-bold text-white flex items-center gap-1.5">
-            <span>🤖</span><span>進度更新確認清單</span>
+          <h3 class="text-base font-extrabold text-white flex items-center gap-1.5">
+            <span>📜</span><span>回報紀錄總表</span>
           </h3>
-          <p class="text-[11px] text-slate-400 mt-0.5">請核對以下辨識結果，可手動勾選或微調修正後再寫入試算表</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">彙整「🟢 已核准」與「🟡 待審核」工班回報（預設近 30 天極速載入）</p>
         </div>
-        <button onclick="closeAiConfirmModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0">✕</button>
+        <button type="button" onclick="closeReportHistoryModal()"
+          class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0">✕</button>
       </div>
-
-      <!-- 雲端備份資訊與 AI 摘要 -->
-      <div class="px-4 py-2.5 bg-slate-800/60 border-b border-slate-800 flex items-center gap-3">
-        <img id="aiConfirmThumb" src="" alt="截圖縮圖" class="hidden w-14 h-14 object-cover rounded-lg border border-slate-700 shrink-0" />
-        <div class="min-w-0 flex-1 text-xs space-y-1">
-          <div id="aiBackupInfo" class="text-emerald-400 font-semibold truncate"></div>
-          <div id="aiSummaryText" class="text-slate-300 leading-snug"></div>
-        </div>
-      </div>
-
-      <!-- 批次勾選與手動補登工具列 -->
-      <div class="px-4 py-2 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between gap-2 text-xs">
-        <div class="flex items-center gap-2">
-          <button onclick="toggleAllAiItems(true)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">全選</button>
-          <button onclick="toggleAllAiItems(false)" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">全不選</button>
-          <span id="aiSelectedCount" class="text-slate-400 font-medium">已勾選 0 筆</span>
-        </div>
-        <button onclick="addManualAiRow()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-semibold">
-          ＋ 補一筆
-        </button>
-      </div>
-
-      <!-- 辨識清單列表 -->
-      <div id="aiConfirmList" class="p-3 sm:p-4 overflow-y-auto space-y-2.5 flex-1">
-        <!-- 動態生成可微調的進度項目 -->
-      </div>
-
-      <!-- 底部確認操作列 -->
-      <div class="px-4 py-3 border-t border-slate-800 bg-slate-900/95 flex items-center justify-end gap-2 rounded-b-2xl">
-        <button onclick="closeAiConfirmModal()" id="btnCancelAiWrite"
-          class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">
-          取消
-        </button>
-        <button onclick="confirmApplyAiUpdates()" id="btnConfirmAiWrite"
-          class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow flex items-center gap-1.5">
-          <span>✅</span><span id="btnConfirmAiWriteLabel">確認寫入</span>
-        </button>
+      <div id="indexReportHistoryMount" class="overflow-y-auto flex-1 min-h-0">
+        <!-- 由 report-history.js 動態渲染頂部凍結篩選列與時間軸卡片 -->
       </div>
     </div>
   </div>
@@ -5869,13 +5824,8 @@
     }
 
     // ==========================================
-    // 截圖上傳、前端壓縮（2048px / 0.85）、AI 辨識與分區防呆確認寫入
+    // 共用文字跳脫、狀態正規化與「回報紀錄總表」檢視視窗
     // ==========================================
-    let aiPendingItems = [];   // 已對齊試算表既有工項（預設勾選）
-    let aiUnmatchedItems = []; // 試算表尚未建立或不確定的新工項（預設不勾選，三選一）
-    let aiCurrentThumbUrl = '';
-    let aiIsWriting = false;
-
     function escapeHtml(str) {
       return String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -5885,818 +5835,45 @@
         .replace(/'/g, '&#39;');
     }
 
-    function triggerProgressImagePicker() {
-      if (isReadonlyMode) return;
-      if (!gasUrl) {
-        showToast('⚠️ 請先設定 Google Apps Script 雲端同步網址');
-        openCloudModal();
-        return;
-      }
-      const input = document.getElementById('progressImageInput');
-      input.value = '';
-      input.click();
-    }
-
-    function compressImageToJpegBase64(file, maxSide = 2048, quality = 0.85) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('讀取圖片失敗'));
-        reader.onload = e => {
-          const img = new Image();
-          img.onerror = () => reject(new Error('圖片格式無法解析'));
-          img.onload = () => {
-            let w = img.naturalWidth || img.width;
-            let h = img.naturalHeight || img.height;
-            const longest = Math.max(w, h);
-            if (longest > maxSide) {
-              const ratio = maxSide / longest;
-              w = Math.round(w * ratio);
-              h = Math.round(h * ratio);
-            }
-            const canvas = document.createElement('canvas');
-            canvas.width = w;
-            canvas.height = h;
-            const ctx = canvas.getContext('2d');
-            // 填白底避免 PNG 透明區域轉 JPEG 變黑
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, w, h);
-            ctx.drawImage(img, 0, 0, w, h);
-
-            const dataUrl = canvas.toDataURL('image/jpeg', quality);
-            const base64 = dataUrl.split(',')[1] || '';
-            const sizeKB = Math.round((base64.length * 3) / 4 / 1024);
-            resolve({ base64, dataUrl, width: w, height: h, sizeKB });
-          };
-          img.src = e.target.result;
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-
-    function showAiLoading(show, subText = '', previewUrl = '') {
-      const overlay = document.getElementById('aiLoadingOverlay');
-      const imgEl = document.getElementById('aiLoadingPreview');
-      const subEl = document.getElementById('aiLoadingSub');
-      if (show) {
-        subEl.textContent = subText || '圖片已壓縮傳送，請稍候數秒';
-        if (previewUrl) {
-          imgEl.src = previewUrl;
-          imgEl.classList.remove('hidden');
-        } else {
-          imgEl.classList.add('hidden');
-        }
-        overlay.classList.remove('hidden');
-      } else {
-        overlay.classList.add('hidden');
-      }
-    }
-
-    function normalizeFloorKey(rawFloor, siteFloors) {
-      const s = String(rawFloor ?? '').trim();
-      if (!s) return siteFloors[0] || '1';
-      if (siteFloors.includes(s)) return s;
-      const stripped = s.replace(/[fF樓層]$/g, '').trim();
-      if (siteFloors.includes(stripped)) return stripped;
-      if (/^rf$/i.test(s) && siteFloors.includes('R')) return 'R';
-      return stripped || s;
-    }
-
     function normalizeStatusValue(rawStatus) {
       const s = String(rawStatus ?? '').trim().toLowerCase();
-      if (['done', 'partial', 'issue', 'none'].includes(s)) return s;
+      if (['done', 'partial', 'issue', 'none', 'exempt'].includes(s)) return s;
+      if (s.includes('免') || s.includes('不必')) return 'exempt';
       if (s.includes('完工') || s.includes('完成') || s === 'ok') return 'done';
       if (s.includes('部分') || s.includes('跳戶') || s.includes('一半') || s.includes('未完成')) return 'partial';
       if (s.includes('缺') || s.includes('修') || s.includes('異常')) return 'issue';
       return 'done';
     }
 
-    async function addTaskToCloud(siteName, taskName) {
-      if (!gasUrl || !siteName || !taskName) return;
-      await fetch(gasUrl, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'addTask', siteName, taskName })
-      });
+    let indexHistoryController = null;
+
+    function getIndexHistoryController() {
+      if (!indexHistoryController && window.ReportHistory) {
+        indexHistoryController = window.ReportHistory.create({
+          mountId: 'indexReportHistoryMount',
+          getGasUrl: () => getEffectiveGasUrl(),
+          getSites: () => sites,
+          notify: showToast,
+          stickyTopClass: 'top-0'
+        });
+      }
+      return indexHistoryController;
     }
 
-    async function handleProgressImageSelected(event) {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      if (!gasUrl) {
+    function openReportHistoryModal() {
+      if (!getEffectiveGasUrl()) {
         showToast('⚠️ 請先設定 Google Apps Script 雲端同步網址');
-        openCloudModal();
+        if (!isReadonlyMode) openCloudModal();
         return;
       }
-
-      try {
-        showAiLoading(true, '正在壓縮圖片（長邊 2048px JPEG 0.85）...');
-        updateSyncUI('syncing', '正在壓縮進度截圖...');
-
-        const compressed = await compressImageToJpegBase64(file, 2048, 0.85);
-        aiCurrentThumbUrl = compressed.dataUrl;
-
-        showAiLoading(
-          true,
-          `已壓縮為 ${compressed.width}×${compressed.height} JPEG（約 ${compressed.sizeKB} KB），上傳辨識中...`,
-          compressed.dataUrl
-        );
-        updateSyncUI('syncing', '正在備份至雲端並進行 AI 辨識...');
-
-        const activeSite = sites[activeSiteIdx] || sites[0];
-        const sitesContext = sites.map(s => ({
-          name: s.name,
-          buildings: s.buildings,
-          floors: s.floors,
-          tasks: s.tasks
-        }));
-
-        // 使用 text/plain 避免 GAS 跨網域 OPTIONS preflight，以利直接讀取回傳 JSON
-        const res = await fetch(gasUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          redirect: 'follow',
-          body: JSON.stringify({
-            action: 'analyzeProgressImage',
-            imageBase64: compressed.base64,
-            mimeType: 'image/jpeg',
-            originalFileName: file.name || 'progress.jpg',
-            activeSiteName: activeSite?.name || '',
-            todayMD: getTodayMD(),
-            sitesContext
-          })
-        });
-
-        const rawText = await res.text();
-        let json;
-        try {
-          json = JSON.parse(rawText);
-        } catch (parseErr) {
-          throw new Error('後端回傳非 JSON 格式，請確認 GAS 已更新並部署新版本');
-        }
-
-        if (json.status !== 'ok') {
-          const backupNote = json.backup?.fileName ? `（照片已備份：${json.backup.fileName}）` : '';
-          throw new Error((json.message || 'AI 辨識失敗') + backupNote);
-        }
-
-        aiPendingItems = [];
-        aiUnmatchedItems = [];
-
-        const normalizeItemBase = (item) => {
-          const matchedSite = sites.find(s => s.name === item.siteName) || activeSite || sites[0];
-          const siteName = matchedSite ? matchedSite.name : (item.siteName || '');
-          const buildings = matchedSite?.buildings || ['A棟'];
-          const floors = matchedSite?.floors || DEFAULT_FLOORS;
-          const tasks = matchedSite?.tasks || DEFAULT_TASKS;
-
-          let building = String(item.building ?? '').trim();
-          if (!buildings.includes(building) && buildings.includes(`${building}棟`)) {
-            building = `${building}棟`;
-          }
-          if (!building) building = buildings[0] || 'A棟';
-
-          const floor = normalizeFloorKey(item.floor, floors);
-          const rawTask = String(item.task ?? item.rawTask ?? '').trim();
-          const status = normalizeStatusValue(item.status);
-          const date = String(item.date ?? '').trim() || getTodayMD();
-          const note = String(item.note ?? '').trim();
-          const reason = String(item.reason ?? '').trim();
-
-          return { matchedSite, siteName, building, floor, rawTask, tasks, status, date, note, reason };
-        };
-
-        // 1. 處理已回傳的 items：若工項存在於目標案場則歸入已對齊，否則自動轉入未確定新工項防呆區
-        const rawItems = Array.isArray(json.items) ? json.items : [];
-        rawItems.forEach(item => {
-          const norm = normalizeItemBase(item);
-          if (norm.rawTask && norm.tasks.includes(norm.rawTask)) {
-            aiPendingItems.push({
-              checked: true,
-              siteName: norm.siteName,
-              building: norm.building,
-              floor: norm.floor,
-              task: norm.rawTask,
-              status: norm.status,
-              date: norm.date,
-              note: norm.note
-            });
-          } else {
-            aiUnmatchedItems.push({
-              resolutionMode: 'skip', // 'skip' | 'map' | 'addNew'（預設不勾選 / 略過）
-              siteName: norm.siteName,
-              building: norm.building,
-              floor: norm.floor,
-              rawTask: norm.rawTask || '未命名工項',
-              mappedTask: norm.tasks[0] || '',
-              newTaskName: norm.rawTask || '',
-              status: norm.status,
-              date: norm.date,
-              note: norm.note,
-              reason: norm.reason || '試算表尚未建立此工項名稱'
-            });
-          }
-        });
-
-        // 2. 處理後端明確回傳的 unmatchedItems（嚴禁 AI 自行腦補寫入，預設不勾選）
-        const rawUnmatched = Array.isArray(json.unmatchedItems) ? json.unmatchedItems : [];
-        rawUnmatched.forEach(item => {
-          const norm = normalizeItemBase(item);
-          aiUnmatchedItems.push({
-            resolutionMode: 'skip',
-            siteName: norm.siteName,
-            building: norm.building,
-            floor: norm.floor,
-            rawTask: norm.rawTask || '未識別工項',
-            mappedTask: norm.tasks[0] || '',
-            newTaskName: norm.rawTask || '',
-            status: norm.status,
-            date: norm.date,
-            note: norm.note,
-            reason: norm.reason || 'AI 無法對應至試算表既有工項'
-          });
-        });
-
-        showAiLoading(false);
-        const now = new Date();
-        const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-        updateSyncUI('connected', `已完成截圖備份與 AI 辨識（${timeStr}）`);
-        openAiConfirmModal(json.backup, json.summary);
-      } catch (err) {
-        console.error(err);
-        showAiLoading(false);
-        updateSyncUI('error', '截圖備份或 AI 辨識失敗');
-        showToast(`❌ ${err.message || '上傳失敗，請檢查網路與 GAS 設定'}`);
-      }
+      document.getElementById('reportHistoryModal').classList.remove('hidden');
+      const ctrl = getIndexHistoryController();
+      if (ctrl) ctrl.open(false);
     }
 
-    function openAiConfirmModal(backup, summary) {
-      const thumbEl = document.getElementById('aiConfirmThumb');
-      if (aiCurrentThumbUrl) {
-        thumbEl.src = aiCurrentThumbUrl;
-        thumbEl.classList.remove('hidden');
-      } else {
-        thumbEl.classList.add('hidden');
-      }
-
-      const backupEl = document.getElementById('aiBackupInfo');
-      if (backup && backup.fileName) {
-        const folderLabel = backup.folderName || '工地進度照片備份';
-        if (backup.fileUrl) {
-          backupEl.innerHTML = `☁️ 已備份至「${escapeHtml(folderLabel)}」：<a href="${escapeHtml(backup.fileUrl)}" target="_blank" rel="noopener" class="underline text-sky-400 hover:text-sky-300">${escapeHtml(backup.fileName)}</a>`;
-        } else {
-          backupEl.textContent = `☁️ 已備份至「${folderLabel}」：${backup.fileName}`;
-        }
-      } else {
-        backupEl.textContent = '☁️ 雲端備份完成';
-      }
-
-      const totalRecognized = aiPendingItems.length + aiUnmatchedItems.length;
-      const summaryEl = document.getElementById('aiSummaryText');
-      summaryEl.textContent = summary || (totalRecognized > 0
-        ? `已對齊 ${aiPendingItems.length} 筆，待確認新工項 ${aiUnmatchedItems.length} 筆，請核對後點擊「確認寫入」。`
-        : 'AI 未從圖片中辨識出明確的施工進度，您可點擊「＋ 補一筆」手動新增或關閉。');
-
-      renderAiConfirmList();
-      document.getElementById('aiConfirmModal').classList.remove('hidden');
+    function closeReportHistoryModal() {
+      document.getElementById('reportHistoryModal').classList.add('hidden');
     }
-
-    function closeAiConfirmModal() {
-      if (aiIsWriting) return;
-      document.getElementById('aiConfirmModal').classList.add('hidden');
-    }
-
-    function toggleAllAiItems(checked) {
-      aiPendingItems.forEach(item => { item.checked = checked; });
-      if (!checked) {
-        aiUnmatchedItems.forEach(item => { item.resolutionMode = 'skip'; });
-      }
-      renderAiConfirmList();
-    }
-
-    function addManualAiRow() {
-      const activeSite = sites[activeSiteIdx] || sites[0];
-      aiPendingItems.push({
-        checked: true,
-        siteName: activeSite?.name || '',
-        building: activeSite?.buildings?.[0] || 'A棟',
-        floor: activeSite?.floors?.[0] || '1',
-        task: (activeSite?.tasks?.includes(selectedTask) ? selectedTask : activeSite?.tasks?.[0]) || '',
-        status: 'done',
-        date: getTodayMD(),
-        note: ''
-      });
-      renderAiConfirmList();
-    }
-
-    function updateAiItemField(idx, field, value) {
-      const item = aiPendingItems[idx];
-      if (!item) return;
-      item[field] = value;
-
-      if (field === 'siteName') {
-        const targetSite = sites.find(s => s.name === value);
-        if (targetSite) {
-          if (!targetSite.buildings.includes(item.building)) item.building = targetSite.buildings[0] || '';
-          if (!targetSite.floors.includes(item.floor)) item.floor = targetSite.floors[0] || '';
-          if (!targetSite.tasks.includes(item.task)) item.task = targetSite.tasks[0] || '';
-        }
-        renderAiConfirmList();
-        return;
-      }
-
-      if (['checked', 'status', 'building', 'floor', 'task'].includes(field)) {
-        renderAiConfirmList();
-      }
-    }
-
-    function removeAiItem(idx) {
-      aiPendingItems.splice(idx, 1);
-      renderAiConfirmList();
-    }
-
-    function updateUnmatchedField(idx, field, value) {
-      const item = aiUnmatchedItems[idx];
-      if (!item) return;
-      item[field] = value;
-
-      if (field === 'siteName') {
-        const targetSite = sites.find(s => s.name === value);
-        if (targetSite) {
-          if (!targetSite.buildings.includes(item.building)) item.building = targetSite.buildings[0] || '';
-          if (!targetSite.floors.includes(item.floor)) item.floor = targetSite.floors[0] || '';
-          if (!targetSite.tasks.includes(item.mappedTask)) item.mappedTask = targetSite.tasks[0] || '';
-        }
-        renderAiConfirmList();
-        return;
-      }
-
-      if (['resolutionMode', 'status', 'building', 'floor', 'mappedTask'].includes(field)) {
-        renderAiConfirmList();
-      }
-    }
-
-    function removeUnmatchedItem(idx) {
-      aiUnmatchedItems.splice(idx, 1);
-      renderAiConfirmList();
-    }
-
-    function renderAiConfirmList() {
-      const container = document.getElementById('aiConfirmList');
-      const matchedSelected = aiPendingItems.filter(i => i.checked).length;
-      const unmatchedSelected = aiUnmatchedItems.filter(i => i.resolutionMode === 'map' || i.resolutionMode === 'addNew').length;
-      const totalSelected = matchedSelected + unmatchedSelected;
-      const totalAll = aiPendingItems.length + aiUnmatchedItems.length;
-
-      document.getElementById('aiSelectedCount').textContent = `已勾選 ${totalSelected} / ${totalAll} 筆`;
-      document.getElementById('btnConfirmAiWriteLabel').textContent = totalSelected > 0 ? `確認寫入（${totalSelected} 筆）` : '確認寫入';
-
-      if (totalAll === 0) {
-        container.innerHTML = `
-          <div class="py-8 text-center text-xs text-slate-400 border border-dashed border-slate-700 rounded-xl">
-            目前清單為空，請點擊右上角「＋ 補一筆」或關閉此視窗。
-          </div>
-        `;
-        return;
-      }
-
-      const statusBadgeMap = {
-        done: 'border-emerald-400/50 bg-[#00FF00]/10',
-        partial: 'border-amber-400/50 bg-[#FFD700]/10',
-        issue: 'border-red-400/50 bg-[#FF5252]/10',
-        none: 'border-slate-700 bg-slate-800/40'
-      };
-
-      let html = '';
-
-      // 區塊一：已對齊試算表既有工項
-      html += `
-        <div class="space-y-2">
-          <div class="flex items-center justify-between text-xs font-bold text-emerald-400 px-0.5">
-            <span>✅ 已對齊試算表既有工項（${aiPendingItems.length} 筆）</span>
-            <span class="text-[11px] text-slate-400 font-normal">預設勾選寫入</span>
-          </div>
-      `;
-
-      if (aiPendingItems.length === 0) {
-        html += `<div class="py-3 px-3 rounded-xl bg-slate-950/60 border border-slate-800 text-[11px] text-slate-500">無直接對齊既有工項的紀錄</div>`;
-      } else {
-        html += aiPendingItems.map((item, idx) => {
-          const siteObj = sites.find(s => s.name === item.siteName);
-          const siteNames = sites.map(s => s.name);
-          if (item.siteName && !siteNames.includes(item.siteName)) siteNames.unshift(item.siteName);
-
-          const buildings = [...(siteObj?.buildings || ['A棟', 'B棟', 'C棟'])];
-          if (item.building && !buildings.includes(item.building)) buildings.unshift(item.building);
-
-          const floors = [...(siteObj?.floors || DEFAULT_FLOORS)];
-          if (item.floor && !floors.includes(item.floor)) floors.unshift(item.floor);
-
-          const tasks = [...(siteObj?.tasks || DEFAULT_TASKS)];
-          if (item.task && !tasks.includes(item.task)) tasks.unshift(item.task);
-
-          const hasMismatch = !siteObj ||
-            !siteObj.buildings.includes(item.building) ||
-            !siteObj.floors.includes(item.floor) ||
-            !siteObj.tasks.includes(item.task);
-
-          const cardAccent = !item.checked
-            ? 'border-slate-800 bg-slate-900/50 opacity-55'
-            : (hasMismatch ? 'border-amber-400 bg-amber-500/10' : (statusBadgeMap[item.status] || 'border-slate-700 bg-slate-800/60'));
-
-          return `
-            <div class="rounded-xl border p-3 transition space-y-2 ${cardAccent}">
-              <div class="flex items-center justify-between gap-2">
-                <label class="flex items-center gap-2 cursor-pointer text-xs font-bold text-white">
-                  <input type="checkbox" ${item.checked ? 'checked' : ''}
-                    onchange="updateAiItemField(${idx}, 'checked', this.checked)"
-                    class="w-4 h-4 accent-emerald-500 rounded" />
-                  <span>既有工項 #${idx + 1}</span>
-                  ${hasMismatch ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">⚠️ 請核對名稱</span>' : ''}
-                </label>
-                <button onclick="removeAiItem(${idx})" title="移除此筆"
-                  class="text-xs text-slate-400 hover:text-red-400 px-1.5 py-0.5 rounded">🗑️</button>
-              </div>
-
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div>
-                  <label class="block text-[10px] text-slate-400 mb-0.5">案場</label>
-                  <select onchange="updateAiItemField(${idx}, 'siteName', this.value)"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
-                    ${siteNames.map(n => `<option value="${escapeHtml(n)}" ${n === item.siteName ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-slate-400 mb-0.5">棟別</label>
-                  <select onchange="updateAiItemField(${idx}, 'building', this.value)"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
-                    ${buildings.map(b => `<option value="${escapeHtml(b)}" ${b === item.building ? 'selected' : ''}>${escapeHtml(b)}</option>`).join('')}
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-slate-400 mb-0.5">樓層</label>
-                  <select onchange="updateAiItemField(${idx}, 'floor', this.value)"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
-                    ${floors.map(f => `<option value="${escapeHtml(f)}" ${f === item.floor ? 'selected' : ''}>${escapeHtml(f)}${/^\d+$/.test(f) ? 'F' : ''}</option>`).join('')}
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-slate-400 mb-0.5">狀態</label>
-                  <select onchange="updateAiItemField(${idx}, 'status', this.value)"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-bold">
-                    <option value="done" ${item.status === 'done' ? 'selected' : ''}>🟢 已完工</option>
-                    <option value="partial" ${item.status === 'partial' ? 'selected' : ''}>🟡 跳戶/部分</option>
-                    <option value="issue" ${item.status === 'issue' ? 'selected' : ''}>🔴 缺料/待修</option>
-                    <option value="none" ${item.status === 'none' ? 'selected' : ''}>⬜ 未施作</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
-                <div class="sm:col-span-5">
-                  <label class="block text-[10px] text-slate-400 mb-0.5">工項名稱</label>
-                  <select onchange="updateAiItemField(${idx}, 'task', this.value)"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
-                    ${tasks.map(t => `<option value="${escapeHtml(t)}" ${t === item.task ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
-                  </select>
-                </div>
-                <div class="sm:col-span-3">
-                  <label class="block text-[10px] text-slate-400 mb-0.5">施工日期</label>
-                  <input type="text" value="${escapeHtml(item.date)}"
-                    oninput="updateAiItemField(${idx}, 'date', this.value.trim())"
-                    placeholder="如 12/7"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-bold" />
-                </div>
-                <div class="sm:col-span-4">
-                  <label class="block text-[10px] text-slate-400 mb-0.5">備註（選填）</label>
-                  <input type="text" value="${escapeHtml(item.note)}"
-                    oninput="updateAiItemField(${idx}, 'note', this.value.trim())"
-                    placeholder="如：缺A2戶"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" />
-                </div>
-              </div>
-            </div>
-          `;
-        }).join('');
-      }
-      html += `</div>`;
-
-      // 區塊二：試算表尚未建立 / 不確定的新工項（預設不勾選，三選一）
-      if (aiUnmatchedItems.length > 0) {
-        html += `
-          <div class="space-y-2 pt-3 border-t border-slate-800">
-            <div class="flex flex-wrap items-center justify-between gap-1 text-xs font-bold text-amber-300 px-0.5">
-              <span>⚠️ 試算表尚未建立／不確定的新工項（${aiUnmatchedItems.length} 筆）</span>
-              <span class="text-[11px] text-amber-200/80 font-normal">預設略過不寫入，請手動三選一</span>
-            </div>
-        `;
-
-        html += aiUnmatchedItems.map((item, idx) => {
-          const siteObj = sites.find(s => s.name === item.siteName);
-          const siteNames = sites.map(s => s.name);
-          if (item.siteName && !siteNames.includes(item.siteName)) siteNames.unshift(item.siteName);
-
-          const buildings = [...(siteObj?.buildings || ['A棟', 'B棟', 'C棟'])];
-          if (item.building && !buildings.includes(item.building)) buildings.unshift(item.building);
-
-          const floors = [...(siteObj?.floors || DEFAULT_FLOORS)];
-          if (item.floor && !floors.includes(item.floor)) floors.unshift(item.floor);
-
-          const existingTasks = [...(siteObj?.tasks || DEFAULT_TASKS)];
-          const isSkipped = item.resolutionMode === 'skip';
-
-          return `
-            <div class="rounded-xl border p-3 space-y-2.5 transition ${
-              isSkipped
-                ? 'border-amber-500/35 bg-slate-900/70 opacity-80'
-                : 'border-amber-400 bg-amber-500/15 shadow-sm'
-            }">
-              <div class="flex items-start justify-between gap-2">
-                <div class="space-y-0.5 min-w-0">
-                  <div class="text-xs font-extrabold text-amber-300 flex items-center gap-1.5 flex-wrap">
-                    <span>⚠️ 辨識原文：「${escapeHtml(item.rawTask)}」</span>
-                    <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300 font-normal">${escapeHtml(item.reason)}</span>
-                  </div>
-                </div>
-                <button onclick="removeUnmatchedItem(${idx})" title="移除此筆"
-                  class="text-xs text-slate-400 hover:text-red-400 px-1.5 py-0.5 rounded shrink-0">🗑️</button>
-              </div>
-
-              <!-- 三選一處理方式 -->
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px]">
-                <label class="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border cursor-pointer ${
-                  item.resolutionMode === 'skip'
-                    ? 'bg-slate-800 border-slate-500 text-white font-bold'
-                    : 'bg-slate-950/70 border-slate-800 text-slate-400'
-                }">
-                  <input type="radio" name="unmatched_mode_${idx}" value="skip" ${item.resolutionMode === 'skip' ? 'checked' : ''}
-                    onchange="updateUnmatchedField(${idx}, 'resolutionMode', 'skip')" class="accent-slate-400" />
-                  <span>略過（不寫入）</span>
-                </label>
-
-                <label class="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border cursor-pointer ${
-                  item.resolutionMode === 'map'
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-bold'
-                    : 'bg-slate-950/70 border-slate-800 text-slate-400'
-                }">
-                  <input type="radio" name="unmatched_mode_${idx}" value="map" ${item.resolutionMode === 'map' ? 'checked' : ''}
-                    onchange="updateUnmatchedField(${idx}, 'resolutionMode', 'map')" class="accent-sky-400" />
-                  <span>對應至既有工項</span>
-                </label>
-
-                <label class="flex items-center gap-1.5 px-2.5 py-2 rounded-lg border cursor-pointer ${
-                  item.resolutionMode === 'addNew'
-                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold'
-                    : 'bg-slate-950/70 border-slate-800 text-slate-400'
-                }">
-                  <input type="radio" name="unmatched_mode_${idx}" value="addNew" ${item.resolutionMode === 'addNew' ? 'checked' : ''}
-                    onchange="updateUnmatchedField(${idx}, 'resolutionMode', 'addNew')" class="accent-emerald-400" />
-                  <span>新增為全棟別新工項</span>
-                </label>
-              </div>
-
-              ${item.resolutionMode === 'map' ? `
-                <div class="text-xs">
-                  <label class="block text-[10px] text-sky-300 mb-0.5">選擇要對應的試算表既有工項</label>
-                  <select onchange="updateUnmatchedField(${idx}, 'mappedTask', this.value)"
-                    class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-sky-500/60 text-white text-xs font-semibold">
-                    ${existingTasks.map(t => `<option value="${escapeHtml(t)}" ${t === item.mappedTask ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
-                  </select>
-                </div>
-              ` : ''}
-
-              ${item.resolutionMode === 'addNew' ? `
-                <div class="text-xs">
-                  <label class="block text-[10px] text-emerald-300 mb-0.5">新增工項名稱（寫入時自動於該案場全棟別新增工項）</label>
-                  <input type="text" value="${escapeHtml(item.newTaskName)}"
-                    oninput="updateUnmatchedField(${idx}, 'newTaskName', this.value.trim())"
-                    placeholder="請輸入新工項名稱"
-                    class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-emerald-500/60 text-white text-xs font-bold" />
-                </div>
-              ` : ''}
-
-              <!-- 案場 / 棟別 / 樓層 / 狀態 / 日期 / 備註微調 -->
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div>
-                  <label class="block text-[10px] text-slate-400 mb-0.5">案場</label>
-                  <select onchange="updateUnmatchedField(${idx}, 'siteName', this.value)"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
-                    ${siteNames.map(n => `<option value="${escapeHtml(n)}" ${n === item.siteName ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-slate-400 mb-0.5">棟別</label>
-                  <select onchange="updateUnmatchedField(${idx}, 'building', this.value)"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
-                    ${buildings.map(b => `<option value="${escapeHtml(b)}" ${b === item.building ? 'selected' : ''}>${escapeHtml(b)}</option>`).join('')}
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-slate-400 mb-0.5">樓層</label>
-                  <select onchange="updateUnmatchedField(${idx}, 'floor', this.value)"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs">
-                    ${floors.map(f => `<option value="${escapeHtml(f)}" ${f === item.floor ? 'selected' : ''}>${escapeHtml(f)}${/^\d+$/.test(f) ? 'F' : ''}</option>`).join('')}
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[10px] text-slate-400 mb-0.5">狀態</label>
-                  <select onchange="updateUnmatchedField(${idx}, 'status', this.value)"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-bold">
-                    <option value="done" ${item.status === 'done' ? 'selected' : ''}>🟢 已完工</option>
-                    <option value="partial" ${item.status === 'partial' ? 'selected' : ''}>🟡 跳戶/部分</option>
-                    <option value="issue" ${item.status === 'issue' ? 'selected' : ''}>🔴 缺料/待修</option>
-                    <option value="none" ${item.status === 'none' ? 'selected' : ''}>⬜ 未施作</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <label class="block text-[10px] text-slate-400 mb-0.5">施工日期</label>
-                  <input type="text" value="${escapeHtml(item.date)}"
-                    oninput="updateUnmatchedField(${idx}, 'date', this.value.trim())"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-bold" />
-                </div>
-                <div>
-                  <label class="block text-[10px] text-slate-400 mb-0.5">備註</label>
-                  <input type="text" value="${escapeHtml(item.note)}"
-                    oninput="updateUnmatchedField(${idx}, 'note', this.value.trim())"
-                    class="w-full px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs" />
-                </div>
-              </div>
-            </div>
-          `;
-        }).join('');
-
-        html += `</div>`;
-      }
-
-      container.innerHTML = html;
-    }
-
-    async function confirmApplyAiUpdates() {
-      if (aiIsWriting) return;
-
-      const writeQueue = [];
-      const tasksToCreate = []; // { siteName, taskName }
-      const seenNewTaskKey = new Set();
-
-      // 1. 收集已對齊且勾選的項目
-      aiPendingItems.filter(i => i.checked).forEach(item => {
-        writeQueue.push({
-          siteName: item.siteName,
-          building: item.building,
-          floor: item.floor,
-          task: item.task,
-          status: item.status,
-          date: item.date || getTodayMD(),
-          note: item.note || ''
-        });
-      });
-
-      // 2. 收集未確定工項中使用者選擇「對應至既有工項」或「自動新增為新工項」的項目
-      for (const item of aiUnmatchedItems) {
-        if (item.resolutionMode === 'map') {
-          if (!item.mappedTask) continue;
-          writeQueue.push({
-            siteName: item.siteName,
-            building: item.building,
-            floor: item.floor,
-            task: item.mappedTask,
-            status: item.status,
-            date: item.date || getTodayMD(),
-            note: item.note || ''
-          });
-        } else if (item.resolutionMode === 'addNew') {
-          const cleanNewTask = String(item.newTaskName || '').trim();
-          if (!cleanNewTask) {
-            showToast('⚠️ 有勾選「新增為新工項」但名稱為空，請填寫工項名稱');
-            return;
-          }
-          const key = `${item.siteName}||${cleanNewTask}`;
-          if (!seenNewTaskKey.has(key)) {
-            seenNewTaskKey.add(key);
-            tasksToCreate.push({ siteName: item.siteName, taskName: cleanNewTask });
-          }
-          writeQueue.push({
-            siteName: item.siteName,
-            building: item.building,
-            floor: item.floor,
-            task: cleanNewTask,
-            status: item.status,
-            date: item.date || getTodayMD(),
-            note: item.note || ''
-          });
-        }
-      }
-
-      if (writeQueue.length === 0) {
-        showToast('⚠️ 請至少勾選一筆要寫入的進度');
-        return;
-      }
-
-      aiIsWriting = true;
-      const btnConfirm = document.getElementById('btnConfirmAiWrite');
-      const btnCancel = document.getElementById('btnCancelAiWrite');
-      const btnLabel = document.getElementById('btnConfirmAiWriteLabel');
-      btnConfirm.disabled = true;
-      btnCancel.disabled = true;
-      btnConfirm.classList.add('opacity-60');
-
-      let appliedCount = 0;
-      const writtenSiteNames = [];
-      let lastWrittenTask = '';
-
-      try {
-        // 先在該案場全棟別新增需要建立的新工項
-        for (let t = 0; t < tasksToCreate.length; t++) {
-          const { siteName, taskName } = tasksToCreate[t];
-          btnLabel.textContent = `新增工項 ${t + 1}/${tasksToCreate.length}...`;
-          await addTaskToCloud(siteName, taskName);
-          const sIdx = sites.findIndex(s => s.name === siteName);
-          if (sIdx >= 0) {
-            syncNewTaskToSiteAllBuildings(sites[sIdx], taskName);
-          }
-          await new Promise(r => setTimeout(r, 260));
-        }
-
-        // 逐筆呼叫既有 updateCell API 寫回總表
-        for (let i = 0; i < writeQueue.length; i++) {
-          const item = writeQueue[i];
-          btnLabel.textContent = `寫入中 ${i + 1}/${writeQueue.length}...`;
-
-          const sIdx = sites.findIndex(s => s.name === item.siteName);
-          const dateVal = item.date || getTodayMD();
-          const noteVal = item.note || '';
-          const fullLabel = noteVal ? `${dateVal}(${noteVal})` : dateVal;
-
-          if (sIdx >= 0) {
-            const site = sites[sIdx];
-            site.data = site.data || {};
-            site.data[item.building] = site.data[item.building] || {};
-            site.data[item.building][item.task] = site.data[item.building][item.task] || {};
-
-            if (item.status === 'none') {
-              delete site.data[item.building][item.task][item.floor];
-            } else {
-              site.data[item.building][item.task][item.floor] = {
-                status: item.status,
-                date: fullLabel
-              };
-            }
-          }
-
-          const ok = await pushCellToCloud(
-            item.siteName,
-            item.building,
-            item.task,
-            item.floor,
-            item.status,
-            item.status === 'none' ? '' : dateVal,
-            item.status === 'none' ? '' : noteVal
-          );
-          if (ok && item.siteName) {
-            writtenSiteNames.push(item.siteName);
-            lastWrittenTask = item.task;
-          }
-          appliedCount++;
-
-          if (i < writeQueue.length - 1) {
-            await new Promise(r => setTimeout(r, 180));
-          }
-        }
-
-        // 依寫入順序逐一置頂，讓最後寫入的案場穩穩排在第一位
-        writtenSiteNames.forEach((sName, idx) => {
-          promoteSiteToFront(sName, {
-            switchToFront: idx === writtenSiteNames.length - 1,
-            render: false
-          });
-        });
-
-        if (lastWrittenTask && sites[activeSiteIdx]?.tasks?.includes(lastWrittenTask)) {
-          selectedTask = lastWrittenTask;
-        }
-
-        saveLocal();
-        renderAll();
-        scrollSiteTabsToFront();
-        aiIsWriting = false;
-        closeAiConfirmModal();
-        const extraMsg = tasksToCreate.length > 0 ? `（含新增 ${tasksToCreate.length} 項新工項）` : '';
-        showToast(`✅ 已寫入 ${appliedCount} 筆進度${extraMsg}並更新立面看板`);
-      } catch (err) {
-        console.error(err);
-        showToast('❌ 寫入過程發生錯誤，部分項目已暫存本機');
-      } finally {
-        aiIsWriting = false;
-        btnConfirm.disabled = false;
-        btnCancel.disabled = false;
-        btnConfirm.classList.remove('opacity-60');
-        btnLabel.textContent = '確認寫入';
-      }
-    }
-
     // ==========================================
     // 工班待審核回報中心（自動重試 + 100% 網路成功才結案 + 新工項偵測一鍵自動新增）
     // ==========================================
@@ -7536,6 +6713,7 @@
           }
 
           removeQueueTaskById(entry.id);
+          if (indexHistoryController) indexHistoryController.invalidateCache();
           showToast(`✅ 已退回／略過 ${snapshot.reporter} 的回報`);
           return;
         }
@@ -7707,6 +6885,7 @@
 
         // 4. 全部寫入與結案成功：移除佇列項目並標記最近更新案場置頂
         removeQueueTaskById(entry.id);
+        if (indexHistoryController) indexHistoryController.invalidateCache();
         approvedSiteNames.forEach(sName => pendingPromoteSites.add(sName));
         if (lastApprovedTask && sites[activeSiteIdx]?.tasks?.includes(lastApprovedTask)) {
           selectedTask = lastApprovedTask;

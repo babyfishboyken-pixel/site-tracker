@@ -13,8 +13,11 @@
   <title>工地進度回報</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="report-card.js"></script>
+  <script src="report-history.js"></script>
   <style>
     * { -webkit-tap-highlight-color: transparent; }
+    :root { --worker-header-h: 108px; }
+    .worker-history-filter-top { top: var(--worker-header-h, 108px); }
     body {
       background-color: #0b1120;
       color: #f8fafc;
@@ -33,8 +36,8 @@
 </head>
 <body class="min-h-screen flex flex-col pb-28">
 
-  <!-- 頂部極簡標題列（無任何完工率或管理資訊） -->
-  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-3">
+  <!-- 頂部極簡標題列 ＋ 雙分頁切換（無任何完工率或管理資訊） -->
+  <header id="workerStickyHeader" class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 pt-2.5 pb-2">
     <div class="max-w-2xl mx-auto flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
         <div class="w-9 h-9 rounded-xl bg-orange-500/20 border border-orange-400/50 flex items-center justify-center shrink-0">
@@ -55,6 +58,18 @@
           ⚙️
         </button>
       </div>
+    </div>
+
+    <!-- 頂部雙分頁切換列：📝 填寫回報 ｜ 📜 歷史回報紀錄 -->
+    <div class="max-w-2xl mx-auto mt-2 grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950/90 border border-slate-800">
+      <button type="button" id="tabBtnWriteReport" onclick="switchWorkerTab('write')"
+        class="tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-extrabold bg-orange-600 text-white shadow flex items-center justify-center gap-1.5">
+        <span>📝</span><span>填寫回報</span>
+      </button>
+      <button type="button" id="tabBtnHistoryReport" onclick="switchWorkerTab('history')"
+        class="tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800/80 flex items-center justify-center gap-1.5">
+        <span>📜</span><span>歷史回報紀錄</span>
+      </button>
     </div>
   </header>
 
@@ -164,6 +179,13 @@
           class="tap-btn w-full py-3.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-sm font-bold flex items-center justify-center gap-1.5">
           <span>🔄</span><span>繼續回報下一筆</span>
         </button>
+      </div>
+    </section>
+
+    <!-- 歷史回報紀錄分頁（共用 report-history.js，純檢視與篩選） -->
+    <section id="historyTabView" class="hidden">
+      <div id="workerReportHistoryMount" class="rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg">
+        <!-- 由 report-history.js 動態渲染頂部凍結篩選列與日期時間軸卡片 -->
       </div>
     </section>
 
@@ -1750,11 +1772,74 @@
       );
     }
 
+    let workerActiveTab = 'write'; // 'write' | 'history'
+    let workerShowingSuccessView = false;
+    let workerHistoryController = null;
+
+    function updateWorkerHeaderHeightVar() {
+      const hEl = document.getElementById('workerStickyHeader');
+      if (!hEl) return;
+      const h = Math.max(80, Math.floor(hEl.getBoundingClientRect().height));
+      document.documentElement.style.setProperty('--worker-header-h', `${h}px`);
+    }
+
+    function getWorkerHistoryController() {
+      if (!workerHistoryController && window.ReportHistory) {
+        workerHistoryController = window.ReportHistory.create({
+          mountId: 'workerReportHistoryMount',
+          getGasUrl: () => gasUrl || DEFAULT_GAS_URL,
+          getSites: () => availableSites,
+          notify: showToast,
+          stickyTopClass: 'worker-history-filter-top'
+        });
+      }
+      return workerHistoryController;
+    }
+
+    function switchWorkerTab(tab) {
+      workerActiveTab = tab === 'history' ? 'history' : 'write';
+      const btnWrite = document.getElementById('tabBtnWriteReport');
+      const btnHistory = document.getElementById('tabBtnHistoryReport');
+      const formView = document.getElementById('reportFormView');
+      const successView = document.getElementById('successView');
+      const historyView = document.getElementById('historyTabView');
+      const draftBanner = document.getElementById('pendingDraftBanner');
+
+      if (workerActiveTab === 'history') {
+        if (btnHistory) btnHistory.className = 'tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-extrabold bg-sky-600 text-white shadow flex items-center justify-center gap-1.5';
+        if (btnWrite) btnWrite.className = 'tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800/80 flex items-center justify-center gap-1.5';
+        if (formView) formView.classList.add('hidden');
+        if (successView) successView.classList.add('hidden');
+        if (draftBanner) draftBanner.classList.add('hidden');
+        if (historyView) historyView.classList.remove('hidden');
+        updateWorkerHeaderHeightVar();
+        const ctrl = getWorkerHistoryController();
+        if (ctrl) ctrl.open(false);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      } else {
+        if (btnWrite) btnWrite.className = 'tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-extrabold bg-orange-600 text-white shadow flex items-center justify-center gap-1.5';
+        if (btnHistory) btnHistory.className = 'tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800/80 flex items-center justify-center gap-1.5';
+        if (historyView) historyView.classList.add('hidden');
+        if (workerShowingSuccessView) {
+          if (formView) formView.classList.add('hidden');
+          if (successView) successView.classList.remove('hidden');
+        } else {
+          if (successView) successView.classList.add('hidden');
+          if (formView) formView.classList.remove('hidden');
+        }
+        renderPendingDraftBanner();
+      }
+    }
+
     function handleSubmitSuccess(draftPayload, json) {
       const { reporter, workDate, blocks: submittedBlocks } = draftPayload;
 
       // 立即將本次新增的自訂工地與工項存入 localStorage 並合併至 availableSites，確保「繼續回報下一筆」立即可選
       persistSubmittedCustomSitesAndTasks(submittedBlocks);
+
+      // 同步將本次剛送出的回報以「🟡 待審核」注入歷史紀錄快取，切換至歷史分頁立即可見
+      const histCtrl = getWorkerHistoryController();
+      if (histCtrl) histCtrl.injectPendingSubmission(draftPayload);
 
       // 送出確認成功後才清除本機暫存草稿並隱藏頂部橫幅
       clearPendingReportDraft();
@@ -1783,6 +1868,7 @@
         `填寫人：${reporter}　｜　施作日期：${workDate}　｜　共送出 ${submittedBlocks.length} 組（${totalRows} 筆明細）`;
 
       pendingSubmitDraft = null;
+      workerShowingSuccessView = true;
       document.getElementById('previewCardModal').classList.add('hidden');
       document.getElementById('reportFormView').classList.add('hidden');
       document.getElementById('successView').classList.remove('hidden');
@@ -1927,6 +2013,7 @@
       const lastSite = localStorage.getItem('worker_report_last_site') || '';
       blocks = [createEmptyBlock(lastSite)];
       renderBlocks();
+      workerShowingSuccessView = false;
       document.getElementById('successView').classList.add('hidden');
       document.getElementById('reportFormView').classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2384,6 +2471,8 @@
       blocks = [createEmptyBlock(localStorage.getItem('worker_report_last_site') || '')];
       renderBlocks();
       renderPendingDraftBanner();
+      updateWorkerHeaderHeightVar();
+      window.addEventListener('resize', updateWorkerHeaderHeightVar);
 
       loadSitesFromCloud(false);
     })();

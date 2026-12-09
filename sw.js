@@ -1,9 +1,10 @@
-const CACHE_NAME = 'site-facade-tracker-v26';
+const CACHE_NAME = 'site-facade-tracker-v27';
 const ASSETS = [
   './',
   './index.html',
   './report.html',
   './report-card.js',
+  './report-history.js',
   './manifest.json',
   './manifest-report.json',
   './icon.svg',

@@ -14,12 +14,13 @@
 
 | 檔案 | 用途說明 |
 | :--- | :--- |
-| `index.html` | 工務端主看板 SPA（立面色塊看板、可展開具名標籤與二維對照矩陣熱力圖、統一分享彈窗含矩陣圖卡與唯讀連結、`?readonly=1` 唯讀檢視模式、圖卡化待審核回報中心、AI 截圖辨識防呆清單） |
-| `report.html` | 工班專用極簡回報頁（單一固定入口、案場連動自選、隱私隔離、免施作工項反灰鎖定與部分樓層免施作自動跳過、已完工樓層低調「已完」標記與送出前重疊確認彈窗、動態新增工地案場含相似名稱防呆、三欄工項按鈕網格含虛線「＋ 新增施工工項」彈窗與 `worker_custom_sites_tasks_v1` 本機自訂持久化即選、多筆區塊低飽和柔和循環背景色與左側微色條、兩段式預覽圖卡、防連點唯一單號 `submissionId`、斷線自動重試與 `worker_report_draft` 本機草稿暫存重送） |
+| `index.html` | 工務端主看板 SPA（立面色塊看板、可展開具名標籤與三層聯動凍結二維對照矩陣熱力圖、統一分享彈窗含棟別／工項篩選矩陣圖卡與唯讀連結、`?readonly=1` 唯讀檢視模式、圖卡化待審核回報中心、📜 回報紀錄總表檢視視窗） |
+| `report.html` | 工班專用極簡回報頁（單一固定入口、頂部「📝 填寫回報｜📜 歷史回報紀錄」雙分頁切換、案場連動自選、隱私隔離、免施作工項反灰鎖定與部分樓層免施作自動跳過、已完工樓層低調「已完」標記與送出前重疊確認彈窗、動態新增工地案場含相似名稱防呆、三欄工項按鈕網格含虛線「＋ 新增施工工項」彈窗與 `worker_custom_sites_tasks_v1` 本機自訂持久化即選、多筆區塊低飽和柔和循環背景色與左側微色條、兩段式預覽圖卡、防連點唯一單號 `submissionId`、斷線自動重試與 `worker_report_draft` 本機草稿暫存重送） |
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
+| `report-history.js` | 共用「回報紀錄總表」模組（供 `index.html` 與 `report.html` 共用：呼叫 `action=getApprovedReports`、`mode=recent` 近 30 天極速載入與記憶體快取、選工地／選超過 30 天前日期／載入更早紀錄三情境自動拉取完整歷史、頂部凍結篩選列、依日期分組時間軸卡片，顯示「🟢 已核准」與「🟡 待審核」並嚴格排除「已駁回」） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v26`，納管 `index.html`、`report.html`、`report-card.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v27`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -46,7 +47,7 @@
    - 三顆精簡膠囊按鈕橫向並排，節省垂直空間：
      - `🏗️ 案場管理`（`#btnSiteManage` → 開啟獨立 `#siteManageModal`）
      - `🔔 待審核回報`（`#btnPendingReports` + `#pendingCountBadge` → 開啟 `#pendingModal`）
-     - `📷 上傳進度截圖`（`#btnUploadScreenshot` → 觸發 `#progressImageInput`，較精巧按鈕與縮小圖示）
+     - `📜 回報紀錄`（`#btnReportHistory` → 開啟 `#reportHistoryModal`，已移除舊版「上傳進度截圖」按鈕與視窗）
 4. **第 2 層工地檢索放大鏡 ＋ 醒目多工地分頁列（`#btnSiteSearch` ＋ `#siteTabsContainer`）**
    - 最左側固定配置緊湊方形放大鏡快捷按鈕（`#btnSiteSearch`，無文字純圖示），點擊彈出「快速查找工地」搜尋視窗（`#siteSearchModal`）並自動聚焦鍵盤；即時關鍵字過濾案場，點選即切換並自動將分頁列捲動至該案場位置。
    - 右側為多工地分頁列，支援橫向捲動（`overflow-x-auto no-scrollbar`）與單手點擊（詳見第 3 節）。
@@ -175,8 +176,8 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v26'`（納管雙 PWA 設定檔、圖示與 `report-card.js`）。
-- **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v27'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
+- **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './report-history.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
   - `activate`：刪除所有名稱不等於 `CACHE_NAME` 的舊快取，並呼叫 `self.clients.claim()` 立即控制已開啟頁面。
@@ -369,6 +370,9 @@
   - 前端採兩段式流程與斷線保險箱：**先點擊「👁️ 預覽彙整圖卡」**（產生唯一 `submissionId` 並繪製高解析白底黑字圖卡）；點擊「✅ 確認無誤並送出」瞬間禁用按鈕防連點並寫入 `localStorage['worker_report_draft']`；請求逾時純文字 `6 秒`／含照片 `12 秒`，遇斷線或逾時自動間隔 `1.5 秒` 重試最多 `2 次`（按鈕顯示 `訊號不穩，自動重試中 (1/2)...`）；若重試仍失敗則保留本機草稿並於頁面頂部顯示醒目 `📤 尚有 1 筆未送出的暫存回報（走到有訊號處點此重送）` 橫幅，直到確認送出成功才清除草稿並隱藏橫幅。
 - **讀取待審核清單**：`GET ${gasUrl}?action=getPendingReports`
   - 回傳所有 `審核狀態 === "待審核"` 的列及其 1-based `rowNumber`；工務端依相同 `(時間戳記 + 填寫人)` 分組並透過 `report-card.js` 即時渲染成待審核預覽圖卡（附「📷 檢視現場照片」連結），支援「✏️ 編輯（儲存後即時重繪圖卡）」、「✅ 核准並寫入總表」與「❌ 退回／略過」。
+- **讀取歷史回報紀錄總表（`getApprovedReports`）**：`GET ${gasUrl}?action=getApprovedReports`
+  - 支援參數：`mode=recent`（初次開啟近 30 天極速載入並暫存記憶體）、`mode=all`（挑選早於 30 天前日期或點擊「載入更早紀錄」時拉取完整歷史）、`siteName=<工地名>`（工地篩選下拉選擇特定工地時拉取該工地全部歷史）。
+  - 由共用模組 `report-history.js` 同時服務主總表（`index.html` 的 `#reportHistoryModal`）與工班回報頁（`report.html` 頂部 `📜 歷史回報紀錄` 分頁）：呈現「🟢 已核准」與「🟡 待審核」並嚴格排除「已駁回／已退回」，附頂部凍結篩選列（工地選單、全部／今天／昨天／近 7 天快捷膠囊、指定日期與清除鈕、關鍵字即時搜尋）與依日期分組時間軸卡片（無「複製此筆格式」鈕）。
 - **工務審核決議**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`）
   - Body：`{ action: "resolveWorkerReport", decision: "approved" | "rejected", rowNumbers: [2, 3, ...] }`
   - **斷線自動重試機制（`postGasJsonWithRetry`）**：核准過程中的 `addTask`、`updateCell` 與 `resolveWorkerReport` 皆設定單次逾時上限 `6 秒`，遇斷線或逾時自動間隔 `1 秒` 重試、最多重試 `2 次`（共最多嘗試 `3 次`）；寫入過程鎖定按鈕並即時更新進度（`寫入中 (i/N)...`／`訊號不穩，重試中 (i/N)...`）。
