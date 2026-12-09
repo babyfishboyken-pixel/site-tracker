@@ -180,16 +180,23 @@
       const photoUrl = String(item.photoUrl || item.photo || '').trim();
       const dt = parseRecordDateTime(timestamp, workDate);
 
-      const floorsArr = Array.isArray(item.floors)
-        ? item.floors.map(f => String(f ?? '').trim()).filter(Boolean)
-        : (item.floor !== undefined && item.floor !== null && String(item.floor).trim() !== ''
-          ? [String(item.floor).trim()]
-          : []);
-      const tasksArr = Array.isArray(item.tasks)
-        ? item.tasks.map(t => String(t ?? '').trim()).filter(Boolean)
-        : (item.task !== undefined && item.task !== null && String(item.task).trim() !== ''
-          ? [String(item.task).trim()]
-          : []);
+      let floorsArr = [];
+      if (Array.isArray(item.floors)) {
+        floorsArr = item.floors.map(f => String(f ?? '').trim()).filter(Boolean);
+      } else if (typeof item.floors === 'string' && item.floors.trim() !== '') {
+        floorsArr = item.floors.split(/[、,，]+/).map(f => f.trim()).filter(Boolean);
+      } else if (item.floor !== undefined && item.floor !== null && String(item.floor).trim() !== '') {
+        floorsArr = String(item.floor).split(/[、,，]+/).map(f => f.trim()).filter(Boolean);
+      }
+
+      let tasksArr = [];
+      if (Array.isArray(item.tasks)) {
+        tasksArr = item.tasks.map(t => String(t ?? '').trim()).filter(Boolean);
+      } else if (typeof item.tasks === 'string' && item.tasks.trim() !== '') {
+        tasksArr = item.tasks.split(/[、,，]+/).map(t => t.trim()).filter(Boolean);
+      } else if (item.task !== undefined && item.task !== null && String(item.task).trim() !== '') {
+        tasksArr = [String(item.task).trim()];
+      }
 
       const safeFloors = floorsArr.length > 0 ? floorsArr : [''];
       const safeTasks = tasksArr.length > 0 ? tasksArr : [''];
