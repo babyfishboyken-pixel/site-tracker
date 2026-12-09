@@ -6,7 +6,9 @@
  *   - 同時呈現「🟢 已核准」與「🟡 待審核」，嚴格排除「已駁回／已退回」
  *   - 初次開啟以 mode=recent 極速載入近 30 天並記憶體快取
  *   - 三種情境自動觸發完整歷史載入：選特定工地 / 選超過 30 天前日期 / 點擊「載入更早紀錄」
- *   - 頂部凍結篩選列 + 依日期分組時間軸卡片（無「複製此筆格式」按鈕）
+ *   - 深色客製化工地選單 ＋ 放大鏡工地搜尋 Icon（無原生白色 select）
+ *   - 單排精簡篩選列：全部 / 本月 / 本週 ＋ 同排右側精巧月曆小 Icon
+ *   - 輕量 HTML/CSS 簽認單排版（嚴格依序：樓層 → 項目 → 狀態）＋ 按需 Canvas 補下載 PNG 圖卡
  * ============================================================================
  */
 (function (global) {
@@ -41,6 +43,26 @@
     d.setHours(0, 0, 0, 0);
     d.setDate(d.getDate() + daysDelta);
     return toIsoDate(d);
+  }
+
+  function getThisMonthStartIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-01`;
+  }
+
+  function getThisWeekMondayIso() {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    const day = d.getDay(); // 0 = 週日, 1 = 週一, ..., 6 = 週六
+    const diffToMon = day === 0 ? -6 : 1 - day;
+    d.setDate(d.getDate() + diffToMon);
+    return toIsoDate(d);
+  }
+
+  function formatShortMD(isoDate) {
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '';
+    const [, m, day] = isoDate.split('-');
+    return `${m}/${day}`;
   }
 
   function formatDateHeader(isoDate) {
@@ -136,7 +158,7 @@
   function getWorkStatusBadge(status) {
     switch (status) {
       case 'partial':
-        return { text: '🟡 跳戶/部分', cls: 'bg-[#FFD700]/20 border-[#FFD700]/55 text-[#fde047]' };
+        return { text: '🟡 跳戶', cls: 'bg-[#FFD700]/20 border-[#FFD700]/55 text-[#fde047]' };
       case 'issue':
         return { text: '🔴 缺料/待修', cls: 'bg-[#FF5252]/20 border-[#FF5252]/55 text-[#fca5a5]' };
       case 'exempt':
@@ -227,8 +249,8 @@
   }
 
   /**
-   * 依（時間戳記／日期 + 回報人 + 案場 + 棟別 + 審核狀態）分組為卡片，
-   * 卡片內同工項同狀態自動合併連續樓層（如 15~11F）
+   * 依（時間戳記／日期 + 回報人 + 案場 + 棟別 + 審核狀態）分組為簽認單卡片，
+   * 卡片內同工項同狀態自動合併連續樓層（如 15~11F），並保留原始列供按需繪製 PNG 圖卡
    */
   function groupRecordsToCards(rows, sitesLookup) {
     const cardMap = new Map();
@@ -253,13 +275,15 @@
           taskEntries: [],
           notes: [],
           photoUrls: [],
-          rawFloors: []
+          rawFloors: [],
+          rawRows: []
         };
         cardMap.set(cardKey, card);
         cards.push(card);
       }
 
       const card = cardMap.get(cardKey);
+      card.rawRows.push(r);
       if (r.sortMs > card.sortMs) card.sortMs = r.sortMs;
       if (r.photoUrl && !card.photoUrls.includes(r.photoUrl)) {
         card.photoUrls.push(r.photoUrl);
@@ -291,16 +315,6 @@
         te.floorSummary = formatFloorCompact(te.floors, siteFloors);
       });
       card.noteText = card.notes.join('；');
-      card.searchBlob = [
-        card.siteName,
-        card.building,
-        card.reporter,
-        card.workDate,
-        card.dateIso,
-        card.noteText,
-        card.reviewState === 'pending' ? '待審核' : '已核准 已審核',
-        ...card.taskEntries.map(te => `${te.task} ${te.floorSummary} ${te.floors.join(' ')} ${getWorkStatusBadge(te.status).text}`)
-      ].join(' ').toLowerCase();
       delete card.taskEntryMap;
     });
 
@@ -337,15 +351,37 @@
       errorMsg: '',
       // 篩選條件
       siteFilter: '',       // '' = 全部工地
-      quickRange: 'all',    // 'all' | 'today' | 'yesterday' | '7d' | 'custom'
+      siteMenuOpen: false,
+      siteSearchTerm: '',
+      quickRange: 'all',    // 'all' | 'month' | 'week' | 'custom'
       specificDate: '',     // YYYY-MM-DD
-      keyword: ''
+      renderedCards: []     // 供按需「📥 下載圖卡」點擊對應
     };
 
     let fetchSeq = 0;
+    let docListenersBound = false;
 
     function getMountEl() {
       return document.getElementById(mountId);
+    }
+
+    function openSiteDropdown(focusSearch = false) {
+      state.siteMenuOpen = true;
+      renderSitePickerUI();
+      if (focusSearch) {
+        const input = document.getElementById(`${uid}_siteSearchInput`);
+        if (input) {
+          setTimeout(() => {
+            try { input.focus(); } catch (_) {}
+          }, 25);
+        }
+      }
+    }
+
+    function closeSiteDropdown() {
+      if (!state.siteMenuOpen) return;
+      state.siteMenuOpen = false;
+      renderSitePickerUI();
     }
 
     function ensureShellRendered() {
@@ -355,42 +391,82 @@
 
       mount.innerHTML = `
         <div class="flex flex-col min-h-0">
-          <!-- 頂部凍結篩選列 -->
+          <!-- 頂部凍結篩選列（深色客製化工地選單 + 放大鏡搜尋 + 全部/本月/本週 + 同排月曆小 Icon） -->
           <div class="sticky ${stickyTopClass} z-20 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-2.5 space-y-2">
-            <!-- 第一列：工地篩選下拉 + 重整按鈕 -->
-            <div class="flex items-center gap-2">
-              <select id="${uid}_siteSelect"
-                class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-xs sm:text-sm font-bold text-white">
-                <option value="">全部工地（預設近30天）</option>
-              </select>
-              <button type="button" id="${uid}_btnRefresh" title="重新載入紀錄"
-                class="shrink-0 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 transition border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1">
+            <!-- 第一列：深色客製化工地選單 ＋ 放大鏡搜尋 Icon ＋ 重整按鈕 -->
+            <div id="${uid}_sitePickerWrap" class="relative flex items-center gap-1.5">
+              <button type="button" id="${uid}_siteTrigger" aria-haspopup="listbox" aria-expanded="false"
+                class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#0f172a] hover:bg-[#1e293b] border border-slate-700 focus:border-sky-400 focus:outline-none text-xs sm:text-sm font-bold text-white flex items-center justify-between gap-2 transition text-left">
+                <span id="${uid}_siteTriggerLabel" class="truncate">全部工地（預設近30天）</span>
+                <svg id="${uid}_siteChevron" class="w-4 h-4 text-slate-400 shrink-0 transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+
+              <!-- 放大鏡搜尋工地 Icon 按鈕 -->
+              <button type="button" id="${uid}_btnSiteSearch" title="搜尋工地" aria-label="搜尋工地"
+                class="shrink-0 w-9 h-9 rounded-xl bg-[#1e293b] hover:bg-slate-700 active:scale-95 transition border border-slate-700 text-sky-300 flex items-center justify-center">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+              </button>
+
+              <!-- 重新整理按鈕 -->
+              <button type="button" id="${uid}_btnRefresh" title="重新載入紀錄" aria-label="重新載入紀錄"
+                class="shrink-0 h-9 px-2.5 sm:px-3 rounded-xl bg-[#1e293b] hover:bg-slate-700 active:scale-95 transition border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1">
                 <span>🔄</span><span class="hidden sm:inline">重整</span>
               </button>
-            </div>
 
-            <!-- 第二列：快捷時間膠囊（全部 / 今天 / 昨天 / 近 7 天） -->
-            <div id="${uid}_quickBar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <button type="button" data-qrange="all" class="rh-qbtn px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition">全部</button>
-              <button type="button" data-qrange="today" class="rh-qbtn px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition">今天</button>
-              <button type="button" data-qrange="yesterday" class="rh-qbtn px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition">昨天</button>
-              <button type="button" data-qrange="7d" class="rh-qbtn px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition">近 7 天</button>
-            </div>
-
-            <!-- 第三列：指定日期選擇器（附清除鈕）＋ 關鍵字搜尋框 -->
-            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-              <div class="sm:col-span-5 flex items-center gap-1.5">
-                <input type="date" id="${uid}_dateInput"
-                  class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-xs font-semibold text-white" />
-                <button type="button" id="${uid}_btnClearDate"
-                  class="hidden shrink-0 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-300">
-                  清除日期
-                </button>
+              <!-- 深色客製化工地選單彈出層 -->
+              <div id="${uid}_siteDropdown" role="listbox"
+                class="hidden absolute left-0 right-0 top-full mt-1.5 z-40 rounded-2xl bg-[#0f172a] border border-slate-700/90 shadow-2xl overflow-hidden">
+                <div class="p-2 border-b border-slate-800 bg-[#1e293b]/80">
+                  <div class="relative flex items-center">
+                    <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="11" cy="11" r="7"></circle>
+                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <input type="search" id="${uid}_siteSearchInput" placeholder="輸入關鍵字篩選工地..." autocomplete="off"
+                      class="w-full pl-8 pr-7 py-1.5 rounded-xl bg-[#0f172a] border border-slate-700 focus:border-sky-400 focus:outline-none text-xs font-semibold text-white placeholder-slate-500" />
+                    <button type="button" id="${uid}_btnClearSiteSearch" aria-label="清除工地搜尋"
+                      class="hidden absolute right-1.5 w-5 h-5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold flex items-center justify-center">✕</button>
+                  </div>
+                </div>
+                <div id="${uid}_siteOptionList" class="max-h-60 overflow-y-auto p-1.5 space-y-1">
+                  <!-- 動態選項 -->
+                </div>
               </div>
-              <div class="sm:col-span-7 relative flex items-center">
-                <span class="absolute left-2.5 text-slate-500 text-xs pointer-events-none">🔍</span>
-                <input type="search" id="${uid}_searchInput" placeholder="搜尋回報人、工項、樓層或備註..."
-                  class="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none text-xs text-white placeholder-slate-500" />
+            </div>
+
+            <!-- 第二列：左側「全部 / 本月 / 本週」快捷膠囊 ＋ 右側精巧月曆小 Icon -->
+            <div class="flex items-center justify-between gap-2">
+              <div id="${uid}_quickBar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <button type="button" data-qrange="all" class="rh-qbtn px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition">全部</button>
+                <button type="button" data-qrange="month" class="rh-qbtn px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition">本月</button>
+                <button type="button" data-qrange="week" class="rh-qbtn px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition">本週</button>
+              </div>
+
+              <!-- 同排最右側：月曆小 Icon（選定日期後高亮顯示日期並附 ✕ 清除） -->
+              <div class="shrink-0 flex items-center">
+                <div id="${uid}_calPill" class="flex items-center rounded-lg border border-slate-700 bg-slate-800/90 text-slate-200 transition overflow-hidden">
+                  <div id="${uid}_calTriggerWrap" title="選擇指定日期"
+                    class="relative flex items-center gap-1.5 px-2.5 py-1.5 cursor-pointer hover:bg-slate-700/80 transition">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                      <line x1="16" y1="2" x2="16" y2="6"></line>
+                      <line x1="8" y1="2" x2="8" y2="6"></line>
+                      <line x1="3" y1="10" x2="21" y2="10"></line>
+                    </svg>
+                    <span id="${uid}_calDateText" class="hidden font-mono text-xs font-extrabold whitespace-nowrap"></span>
+                    <input type="date" id="${uid}_dateInput" aria-label="選擇指定日期"
+                      class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                  </div>
+                  <button type="button" id="${uid}_btnClearDate" title="清除指定日期" aria-label="清除指定日期"
+                    class="hidden px-2 py-1.5 text-xs font-extrabold border-l border-sky-400/40 hover:bg-sky-400/20 transition leading-none">
+                    ✕
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -401,26 +477,62 @@
             </div>
           </div>
 
-          <!-- 時間軸卡片列表區 -->
+          <!-- 時間軸簽認單卡片列表區 -->
           <div id="${uid}_listWrap" class="p-3 sm:p-4 space-y-4">
-            <!-- 動態渲染日期群組與回報卡片 -->
+            <!-- 動態渲染日期群組與簽認單卡片 -->
           </div>
         </div>
       `;
 
-      const siteSelect = document.getElementById(`${uid}_siteSelect`);
+      const sitePickerWrap = document.getElementById(`${uid}_sitePickerWrap`);
+      const siteTrigger = document.getElementById(`${uid}_siteTrigger`);
+      const btnSiteSearch = document.getElementById(`${uid}_btnSiteSearch`);
+      const siteSearchInput = document.getElementById(`${uid}_siteSearchInput`);
+      const btnClearSiteSearch = document.getElementById(`${uid}_btnClearSiteSearch`);
+      const siteOptionList = document.getElementById(`${uid}_siteOptionList`);
       const btnRefresh = document.getElementById(`${uid}_btnRefresh`);
       const quickBar = document.getElementById(`${uid}_quickBar`);
       const dateInput = document.getElementById(`${uid}_dateInput`);
       const btnClearDate = document.getElementById(`${uid}_btnClearDate`);
-      const searchInput = document.getElementById(`${uid}_searchInput`);
+      const listWrap = document.getElementById(`${uid}_listWrap`);
 
-      siteSelect.addEventListener('change', () => {
-        state.siteFilter = siteSelect.value;
+      siteTrigger.addEventListener('click', () => {
+        if (state.siteMenuOpen) {
+          closeSiteDropdown();
+        } else {
+          openSiteDropdown(false);
+        }
+      });
+
+      btnSiteSearch.addEventListener('click', () => {
+        openSiteDropdown(true);
+      });
+
+      siteSearchInput.addEventListener('input', () => {
+        state.siteSearchTerm = siteSearchInput.value.trim();
+        renderSitePickerOptions();
+      });
+
+      btnClearSiteSearch.addEventListener('click', () => {
+        state.siteSearchTerm = '';
+        siteSearchInput.value = '';
+        renderSitePickerOptions();
+        try { siteSearchInput.focus(); } catch (_) {}
+      });
+
+      siteOptionList.addEventListener('click', e => {
+        const optBtn = e.target.closest('[data-site-opt]');
+        if (!optBtn) return;
+        const nextSite = optBtn.dataset.siteOpt;
+        state.siteFilter = nextSite;
+        state.siteSearchTerm = '';
+        siteSearchInput.value = '';
+        state.siteMenuOpen = false;
         handleSiteFilterChanged();
       });
 
       btnRefresh.addEventListener('click', () => {
+        closeSiteDropdown();
         refreshCurrentScope(true);
       });
 
@@ -430,8 +542,14 @@
         state.quickRange = btn.dataset.qrange;
         state.specificDate = '';
         dateInput.value = '';
-        btnClearDate.classList.add('hidden');
         renderControlsAndList();
+      });
+
+      // 桌機版點擊透明 dateInput 時主動呼叫 showPicker() 確保一點即展開日曆；手機版走原生點選
+      dateInput.addEventListener('click', () => {
+        if (typeof dateInput.showPicker === 'function') {
+          try { dateInput.showPicker(); } catch (_) {}
+        }
       });
 
       dateInput.addEventListener('change', () => {
@@ -439,11 +557,9 @@
         state.specificDate = picked;
         if (picked) {
           state.quickRange = 'custom';
-          btnClearDate.classList.remove('hidden');
           handleSpecificDateChanged(picked);
         } else {
           state.quickRange = 'all';
-          btnClearDate.classList.add('hidden');
           renderControlsAndList();
         }
       });
@@ -452,14 +568,97 @@
         state.specificDate = '';
         state.quickRange = 'all';
         dateInput.value = '';
-        btnClearDate.classList.add('hidden');
         renderControlsAndList();
       });
 
-      searchInput.addEventListener('input', () => {
-        state.keyword = searchInput.value.trim();
-        renderControlsAndList();
+      // 事件委派：點擊卡片底部「📥 下載圖卡」才按需繪製 Canvas 並下載 PNG
+      listWrap.addEventListener('click', e => {
+        const dlBtn = e.target.closest('[data-download-card-idx]');
+        if (!dlBtn) return;
+        const idx = Number(dlBtn.dataset.downloadCardIdx);
+        if (!isNaN(idx)) {
+          downloadHistoryCard(idx, dlBtn);
+        }
       });
+
+      if (!docListenersBound) {
+        docListenersBound = true;
+        document.addEventListener('pointerdown', e => {
+          if (!state.siteMenuOpen) return;
+          if (sitePickerWrap && !sitePickerWrap.contains(e.target)) {
+            closeSiteDropdown();
+          }
+        });
+        document.addEventListener('keydown', e => {
+          if (e.key === 'Escape' && state.siteMenuOpen) {
+            closeSiteDropdown();
+          }
+        });
+      }
+    }
+
+    async function downloadHistoryCard(cardIdx, btnEl) {
+      const card = state.renderedCards[cardIdx];
+      if (!card) return;
+      if (!global.ReportCard || typeof global.ReportCard.renderCardCanvas !== 'function') {
+        notify('⚠️ 找不到圖卡繪製模組，請重新整理網頁');
+        return;
+      }
+
+      const origHtml = btnEl ? btnEl.innerHTML : '';
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = '<span>⏳</span><span>產生中...</span>';
+      }
+
+      try {
+        const sitesLookup = typeof getSites === 'function' ? getSites() : [];
+        const blocks = typeof global.ReportCard.rowsToCardBlocks === 'function'
+          ? global.ReportCard.rowsToCardBlocks(card.rawRows || [], sitesLookup)
+          : card.taskEntries.map(te => ({
+              siteName: card.siteName,
+              building: card.building,
+              floors: te.floors,
+              floorSummary: te.floorSummary,
+              tasks: [te.task],
+              status: te.status,
+              note: card.noteText
+            }));
+
+        const isPending = card.reviewState === 'pending';
+        const workDateLabel = card.workDate || formatShortMD(card.dateIso) || card.dateIso;
+        const footerTime = card.timestamp || `${card.dateIso}${card.timeHM ? ' ' + card.timeHM : ''}`;
+
+        const canvas = global.ReportCard.renderCardCanvas({
+          title: isPending ? '工程施工進度回報單' : '工程進度正式核准紀錄單',
+          badgeText: isPending ? '已送出待審核' : '已核准入表',
+          accentColor: isPending ? '#ea580c' : '#059669',
+          siteHeaderBg: isPending ? '#fff7ed' : '#ecfdf5',
+          siteHeaderText: isPending ? '#9a3412' : '#065f46',
+          workDate: workDateLabel,
+          reporter: card.reporter,
+          footerText: `回報時間：${footerTime}　｜　工地立面進度看板`,
+          blocks,
+          sitesLookup
+        });
+
+        const safeSite = (card.siteName || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
+        const safeBldg = (card.building || '').replace(/[\\/:*?"<>|\s]+/g, '');
+        const safeDate = (card.dateIso || getTodayIso()).replace(/[^0-9-]/g, '');
+        const safeReporter = (card.reporter || '工班').replace(/[\\/:*?"<>|\s]+/g, '');
+        const prefix = isPending ? '施工回報' : '核准進度';
+        const fileName = `${prefix}_${safeDate}_${safeSite}${safeBldg ? '_' + safeBldg : ''}_${safeReporter}.png`;
+
+        await global.ReportCard.saveCardToDevice(canvas, fileName, notify);
+      } catch (err) {
+        console.error('downloadHistoryCard error:', err);
+        notify('❌ 產生圖卡失敗，請稍後再試');
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.innerHTML = origHtml;
+        }
+      }
     }
 
     async function fetchFromGas(paramsObj, labelText) {
@@ -529,7 +728,6 @@
       state.recentLoaded = true;
       state.recentRows = result.rows;
       state.recentHasMore = result.hasMore;
-      // 成功拉回後清理已被雲端包含的樂觀暫存
       pruneSyncedOptimisticRows(result.rows);
       renderControlsAndList();
     }
@@ -615,8 +813,7 @@
         base = state.recentRows;
       }
       if (state.optimisticRows.length === 0) return base;
-      const merged = [...state.optimisticRows, ...base];
-      return merged;
+      return [...state.optimisticRows, ...base];
     }
 
     function getAllKnownSiteNames() {
@@ -640,63 +837,148 @@
     }
 
     function filterCards(cards) {
-      const todayIso = getTodayIso();
-      const yesterdayIso = getOffsetIso(-1);
-      const sevenDaysAgoIso = getOffsetIso(-6);
-      const kwTokens = state.keyword
-        ? state.keyword.toLowerCase().split(/\s+/).filter(Boolean)
-        : [];
+      const monthStartIso = getThisMonthStartIso();
+      const weekMondayIso = getThisWeekMondayIso();
 
       return cards.filter(card => {
         if (state.siteFilter && card.siteName !== state.siteFilter) return false;
 
         if (state.specificDate) {
           if (card.dateIso !== state.specificDate) return false;
-        } else if (state.quickRange === 'today') {
-          if (card.dateIso !== todayIso) return false;
-        } else if (state.quickRange === 'yesterday') {
-          if (card.dateIso !== yesterdayIso) return false;
-        } else if (state.quickRange === '7d') {
-          if (card.dateIso < sevenDaysAgoIso) return false;
+        } else if (state.quickRange === 'month') {
+          if (card.dateIso < monthStartIso) return false;
+        } else if (state.quickRange === 'week') {
+          if (card.dateIso < weekMondayIso) return false;
         }
 
-        if (kwTokens.length > 0) {
-          if (!kwTokens.every(tok => card.searchBlob.includes(tok))) return false;
-        }
         return true;
       });
     }
 
-    function renderSiteSelectOptions() {
-      const selectEl = document.getElementById(`${uid}_siteSelect`);
-      if (!selectEl) return;
-      const allSiteNames = getAllKnownSiteNames();
+    function renderSitePickerOptions() {
+      const optionList = document.getElementById(`${uid}_siteOptionList`);
+      const btnClearSearch = document.getElementById(`${uid}_btnClearSiteSearch`);
+      if (!optionList) return;
+
+      const kw = state.siteSearchTerm.toLowerCase();
+      if (btnClearSearch) {
+        btnClearSearch.classList.toggle('hidden', !kw);
+      }
+
       const defaultLabel = state.allLoaded ? '全部工地（已載入全部歷史）' : '全部工地（預設近30天）';
-      const optsHtml = [
-        `<option value="">${escapeHtml(defaultLabel)}</option>`,
-        ...allSiteNames.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`)
-      ].join('');
-      selectEl.innerHTML = optsHtml;
-      selectEl.value = state.siteFilter;
+      const allSiteNames = getAllKnownSiteNames();
+      const filteredSites = kw
+        ? allSiteNames.filter(n => n.toLowerCase().includes(kw))
+        : allSiteNames;
+
+      const items = [];
+      if (!kw || defaultLabel.toLowerCase().includes(kw) || '全部'.includes(kw)) {
+        const isSelected = state.siteFilter === '';
+        items.push(`
+          <button type="button" data-site-opt="" role="option" aria-selected="${isSelected}"
+            class="w-full px-3 py-2 rounded-xl text-left text-xs sm:text-sm font-bold flex items-center justify-between gap-2 border transition ${
+              isSelected
+                ? 'bg-sky-500/20 border-sky-400/70 text-sky-200'
+                : 'bg-[#1e293b]/50 hover:bg-[#1e293b] border-transparent text-slate-200'
+            }">
+            <span class="truncate">${escapeHtml(defaultLabel)}</span>
+            ${isSelected ? '<span class="text-sky-400 font-black shrink-0">✓</span>' : ''}
+          </button>
+        `);
+      }
+
+      filteredSites.forEach(siteName => {
+        const isSelected = state.siteFilter === siteName;
+        items.push(`
+          <button type="button" data-site-opt="${escapeHtml(siteName)}" role="option" aria-selected="${isSelected}"
+            class="w-full px-3 py-2 rounded-xl text-left text-xs sm:text-sm font-bold flex items-center justify-between gap-2 border transition ${
+              isSelected
+                ? 'bg-sky-500/20 border-sky-400/70 text-sky-200'
+                : 'bg-[#1e293b]/40 hover:bg-[#1e293b] border-transparent text-slate-200'
+            }">
+            <span class="truncate">${escapeHtml(siteName)}</span>
+            ${isSelected ? '<span class="text-sky-400 font-black shrink-0">✓</span>' : ''}
+          </button>
+        `);
+      });
+
+      if (items.length === 0) {
+        optionList.innerHTML = `
+          <div class="py-5 text-center text-xs text-slate-400">找不到符合「${escapeHtml(state.siteSearchTerm)}」的工地</div>
+        `;
+      } else {
+        optionList.innerHTML = items.join('');
+      }
     }
 
-    function renderQuickRangeButtons() {
+    function renderSitePickerUI() {
+      const labelEl = document.getElementById(`${uid}_siteTriggerLabel`);
+      const triggerEl = document.getElementById(`${uid}_siteTrigger`);
+      const chevronEl = document.getElementById(`${uid}_siteChevron`);
+      const dropdownEl = document.getElementById(`${uid}_siteDropdown`);
+
+      const defaultLabel = state.allLoaded ? '全部工地（已載入全部歷史）' : '全部工地（預設近30天）';
+      if (labelEl) {
+        labelEl.textContent = state.siteFilter || defaultLabel;
+      }
+      if (triggerEl) {
+        triggerEl.setAttribute('aria-expanded', state.siteMenuOpen ? 'true' : 'false');
+        triggerEl.classList.toggle('border-sky-400', state.siteMenuOpen);
+        triggerEl.classList.toggle('border-slate-700', !state.siteMenuOpen);
+      }
+      if (chevronEl) {
+        chevronEl.style.transform = state.siteMenuOpen ? 'rotate(180deg)' : '';
+      }
+      if (dropdownEl) {
+        dropdownEl.classList.toggle('hidden', !state.siteMenuOpen);
+      }
+      if (state.siteMenuOpen) {
+        renderSitePickerOptions();
+      }
+    }
+
+    function renderQuickRangeAndCalendar() {
       const bar = document.getElementById(`${uid}_quickBar`);
-      if (!bar) return;
-      bar.querySelectorAll('[data-qrange]').forEach(btn => {
-        const active = !state.specificDate && btn.dataset.qrange === state.quickRange;
-        btn.className = `rh-qbtn px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition ${
-          active
-            ? 'bg-sky-500 border-sky-300 text-slate-950 shadow-sm'
-            : 'bg-slate-800/90 border-slate-700 text-slate-300 hover:bg-slate-700'
+      if (bar) {
+        bar.querySelectorAll('[data-qrange]').forEach(btn => {
+          const active = !state.specificDate && btn.dataset.qrange === state.quickRange;
+          btn.className = `rh-qbtn px-3 py-1.5 rounded-lg text-xs font-bold border whitespace-nowrap transition ${
+            active
+              ? 'bg-sky-500 border-sky-300 text-slate-950 shadow-sm'
+              : 'bg-slate-800/90 border-slate-700 text-slate-300 hover:bg-slate-700'
+          }`;
+        });
+      }
+
+      const calPill = document.getElementById(`${uid}_calPill`);
+      const calDateText = document.getElementById(`${uid}_calDateText`);
+      const btnClearDate = document.getElementById(`${uid}_btnClearDate`);
+      const dateInput = document.getElementById(`${uid}_dateInput`);
+
+      const hasDate = Boolean(state.specificDate);
+      if (dateInput && dateInput.value !== state.specificDate) {
+        dateInput.value = state.specificDate;
+      }
+      if (calPill) {
+        calPill.className = `flex items-center rounded-lg border transition overflow-hidden ${
+          hasDate
+            ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-sm'
+            : 'bg-slate-800/90 border-slate-700 text-slate-200'
         }`;
-      });
+      }
+      if (calDateText) {
+        calDateText.textContent = hasDate ? formatShortMD(state.specificDate) : '';
+        calDateText.classList.toggle('hidden', !hasDate);
+      }
+      if (btnClearDate) {
+        btnClearDate.classList.toggle('hidden', !hasDate);
+      }
     }
 
     function renderControlsAndList() {
       ensureShellRendered();
-      renderSiteSelectOptions();
-      renderQuickRangeButtons();
+      renderSitePickerUI();
+      renderQuickRangeAndCalendar();
 
       const metaBar = document.getElementById(`${uid}_metaBar`);
       const listWrap = document.getElementById(`${uid}_listWrap`);
@@ -706,6 +988,7 @@
       const baseRows = getActiveBaseRows();
       const allCards = groupRecordsToCards(baseRows, sitesLookup);
       const filteredCards = filterCards(allCards);
+      state.renderedCards = filteredCards;
 
       const approvedCount = filteredCards.filter(c => c.reviewState === 'approved').length;
       const pendingCount = filteredCards.filter(c => c.reviewState === 'pending').length;
@@ -767,7 +1050,7 @@
           <div class="py-12 px-4 text-center rounded-2xl border border-dashed border-slate-700 bg-slate-950/60 space-y-2">
             <div class="text-3xl">📜</div>
             <div class="text-sm font-bold text-slate-200">目前篩選條件下沒有符合的回報紀錄</div>
-            <div class="text-xs text-slate-400">可切換工地、調整日期範圍或清除關鍵字條件</div>
+            <div class="text-xs text-slate-400">可切換工地、調整時間範圍或清除指定日期</div>
             ${showLoadMoreBtn ? `
               <div class="pt-2">
                 <button type="button" id="${uid}_btnLoadMoreEmpty"
@@ -783,81 +1066,116 @@
         return;
       }
 
-      // 依日期分組（由新到舊）
+      // 依日期分組（由新到舊），同時紀錄每張卡片於 state.renderedCards 的平面索引
       const dayGroups = [];
       const dayMap = new Map();
-      filteredCards.forEach(card => {
+      filteredCards.forEach((card, flatIdx) => {
         if (!dayMap.has(card.dateIso)) {
-          const dg = { dateIso: card.dateIso, cards: [] };
+          const dg = { dateIso: card.dateIso, items: [] };
           dayMap.set(card.dateIso, dg);
           dayGroups.push(dg);
         }
-        dayMap.get(card.dateIso).cards.push(card);
+        dayMap.get(card.dateIso).items.push({ card, flatIdx });
       });
 
       const timelineHtml = dayGroups.map(dg => {
-        const cardsHtml = dg.cards.map(card => {
+        const cardsHtml = dg.items.map(({ card, flatIdx }) => {
           const isPending = card.reviewState === 'pending';
+          const topAccentCls = isPending
+            ? 'bg-gradient-to-r from-orange-500 via-amber-400 to-orange-500'
+            : 'bg-gradient-to-r from-emerald-600 via-emerald-400 to-teal-500';
+          const cardBorderCls = isPending ? 'border-amber-500/45' : 'border-emerald-500/35';
+
           const reviewBadgeHtml = isPending
             ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-300 text-[11px] font-extrabold whitespace-nowrap">🟡 待審核</span>'
             : '<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 text-[11px] font-extrabold whitespace-nowrap">🟢 已核准</span>';
 
-          const taskRowsHtml = card.taskEntries.map(te => {
+          // 中央格線明細表：嚴格依序「樓層 → 項目 → 狀態」
+          const tableRowsHtml = card.taskEntries.map((te, rowIdx) => {
             const stInfo = getWorkStatusBadge(te.status);
+            const rowBgCls = rowIdx % 2 === 1 ? 'bg-slate-900/45' : 'bg-slate-950/65';
             return `
-              <div class="flex flex-wrap items-center justify-between gap-1.5 py-1.5 border-b border-slate-800/70 last:border-b-0">
-                <span class="text-xs sm:text-sm font-extrabold text-white leading-snug">${escapeHtml(te.task)}</span>
-                <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                  <span class="px-2 py-0.5 rounded-md border text-[11px] font-bold leading-tight ${stInfo.cls}">${stInfo.text}</span>
-                  ${te.floorSummary ? `<span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 font-mono text-[11px] font-extrabold text-sky-200 leading-tight">${escapeHtml(te.floorSummary)}</span>` : ''}
-                </div>
-              </div>
+              <tr class="${rowBgCls}">
+                <td class="py-2 px-2 sm:px-2.5 border-r border-slate-800/85 align-middle">
+                  ${te.floorSummary
+                    ? `<span class="inline-block px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/40 font-mono text-[11px] sm:text-xs font-extrabold text-sky-200 leading-tight break-words">${escapeHtml(te.floorSummary)}</span>`
+                    : '<span class="text-[11px] text-slate-500">—</span>'}
+                </td>
+                <td class="py-2 px-2 sm:px-2.5 border-r border-slate-800/85 align-middle">
+                  <span class="text-xs sm:text-sm font-extrabold text-white leading-snug break-words">${escapeHtml(te.task)}</span>
+                </td>
+                <td class="py-2 px-1.5 sm:px-2 text-center align-middle">
+                  <span class="inline-flex items-center justify-center px-2 py-0.5 rounded-md border text-[11px] font-extrabold leading-tight whitespace-nowrap ${stInfo.cls}">${stInfo.text}</span>
+                </td>
+              </tr>
             `;
           }).join('');
 
           const photoHtml = card.photoUrls.length > 0
             ? card.photoUrls.map((url, idx) => `
                 <a href="${escapeHtml(url)}" target="_blank" rel="noopener"
-                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 text-[11px] font-bold">
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 text-[11px] font-bold">
                   <span>📷</span><span>照片${card.photoUrls.length > 1 ? ` #${idx + 1}` : ''}</span>
                 </a>
               `).join('')
             : '';
 
           const noteHtml = card.noteText
-            ? `<div class="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-xs text-slate-200 leading-relaxed whitespace-pre-wrap break-words"><span class="text-slate-400 font-semibold">備註：</span>${escapeHtml(card.noteText)}</div>`
+            ? `<div class="px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-slate-800 text-xs text-slate-200 leading-relaxed whitespace-pre-wrap break-words"><span class="text-slate-400 font-bold">備註：</span>${escapeHtml(card.noteText)}</div>`
             : '';
 
+          const displayWorkDate = card.workDate || formatShortMD(card.dateIso) || card.dateIso;
+
           return `
-            <article class="rounded-2xl bg-slate-950/90 border ${isPending ? 'border-amber-500/40' : 'border-slate-800'} p-3.5 shadow-md">
-              <!-- 卡片頂部：案場 + 棟別 + 狀態徽章 + 時間 -->
-              <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+            <article class="rounded-2xl bg-[#0c1426] border ${cardBorderCls} shadow-lg overflow-hidden">
+              <!-- 簽認單頂部品牌色條 -->
+              <div class="h-1.5 ${topAccentCls}"></div>
+
+              <!-- 圖卡頂部標題橫幅：左側 [案場] + [棟別]，右側 審核徽章 + 時間 -->
+              <div class="px-3.5 py-2.5 bg-[#111c33] border-b border-slate-700/80 flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-                  <span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-xs font-extrabold text-white truncate max-w-[180px]">${escapeHtml(card.siteName)}</span>
-                  ${card.building ? `<span class="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/40 text-xs font-extrabold text-sky-300 shrink-0">${escapeHtml(card.building)}</span>` : ''}
+                  <span class="text-xs sm:text-sm font-black text-white tracking-wide truncate max-w-[210px]">【${escapeHtml(card.siteName)}】</span>
+                  ${card.building ? `<span class="px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/50 text-xs font-extrabold text-sky-200 shrink-0">${escapeHtml(card.building)}</span>` : ''}
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                   ${reviewBadgeHtml}
-                  ${card.timeHM ? `<span class="font-mono text-[11px] font-semibold text-slate-400">${escapeHtml(card.timeHM)}</span>` : ''}
+                  ${card.timeHM ? `<span class="font-mono text-[11px] font-bold text-slate-400">${escapeHtml(card.timeHM)}</span>` : ''}
                 </div>
               </div>
 
-              <!-- 工項與彩色施工狀態 + 樓層標籤 -->
-              <div class="mt-1">
-                ${taskRowsHtml}
-              </div>
-
-              <!-- 底部：回報人（+ 施作日期若提供）與照片連結 -->
-              <div class="mt-2 pt-2 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                <div class="flex items-center gap-2 min-w-0 flex-wrap">
-                  <span class="font-bold text-slate-200">👷 ${escapeHtml(card.reporter)}</span>
-                  ${card.workDate ? `<span class="text-slate-500">施作日期：${escapeHtml(card.workDate)}</span>` : ''}
+              <!-- 圖卡中央格線明細表（嚴格依序：樓層 → 項目 → 狀態） -->
+              <div class="p-2.5 sm:p-3">
+                <div class="rounded-xl border border-slate-700/80 overflow-hidden bg-slate-950/75">
+                  <table class="w-full border-collapse text-left">
+                    <thead>
+                      <tr class="bg-slate-900/95 border-b border-slate-700/85 text-[11px] font-extrabold text-slate-400 tracking-wider">
+                        <th class="py-1.5 px-2 sm:px-2.5 border-r border-slate-800/90 w-[26%] sm:w-[22%] whitespace-nowrap">樓層</th>
+                        <th class="py-1.5 px-2 sm:px-2.5 border-r border-slate-800/90">項目</th>
+                        <th class="py-1.5 px-1.5 sm:px-2 text-center w-[30%] sm:w-[25%] whitespace-nowrap">狀態</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800/90">
+                      ${tableRowsHtml}
+                    </tbody>
+                  </table>
                 </div>
-                ${photoHtml ? `<div class="flex items-center gap-1.5 flex-wrap">${photoHtml}</div>` : ''}
               </div>
 
-              <!-- 備註內容（無備註時完全不渲染、不佔空間） -->
-              ${noteHtml}
+              <!-- 圖卡底部簽認資訊列 ＋ 補下載 PNG 圖卡按鈕 -->
+              <div class="px-3.5 py-2.5 bg-slate-900/75 border-t border-slate-800/90 space-y-2">
+                ${noteHtml}
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-x-2.5 gap-y-1 flex-wrap text-[11px] text-slate-300 min-w-0">
+                    <span class="font-extrabold text-slate-100">👷 ${escapeHtml(card.reporter)}</span>
+                    ${displayWorkDate ? `<span class="text-slate-400">施作日期：<span class="font-mono font-bold text-slate-200">${escapeHtml(displayWorkDate)}</span></span>` : ''}
+                    ${photoHtml}
+                  </div>
+                  <button type="button" data-download-card-idx="${flatIdx}"
+                    class="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#1e293b] hover:bg-slate-700 active:scale-95 transition border border-slate-600/80 text-[11px] font-extrabold text-sky-200 flex items-center gap-1 shadow-sm">
+                    <span>📥</span><span>下載圖卡</span>
+                  </button>
+                </div>
+              </div>
             </article>
           `;
         }).join('');
@@ -867,10 +1185,10 @@
             <div class="flex items-center gap-2 px-1">
               <span class="w-2.5 h-2.5 rounded-full bg-sky-400 ring-4 ring-sky-400/20 shrink-0"></span>
               <h4 class="text-xs sm:text-sm font-extrabold text-sky-200 tracking-wide">
-                ${escapeHtml(formatDateHeader(dg.dateIso))}｜共 ${dg.cards.length} 筆回報
+                ${escapeHtml(formatDateHeader(dg.dateIso))}｜共 ${dg.items.length} 筆回報
               </h4>
             </div>
-            <div class="space-y-2.5 pl-1 border-l-2 border-slate-800 ml-1">
+            <div class="space-y-3 pl-1 border-l-2 border-slate-800 ml-1">
               ${cardsHtml}
             </div>
           </section>
