@@ -82,58 +82,90 @@
   }
 
   /**
-   * 從 timestamp / workDate 解析出標準 YYYY-MM-DD、HH:mm 與排序用時間戳毫秒
+   * 從 timestamp 與 workDate 解析日期與排序權重：
+   * - 優先以「施作日期（workDate）」作為主要分組日期（dateIso）與由近到遠排序依據
+   * - 支援 YYYY-MM-DD / YYYY/MM/DD（含可選時間）、M/D、M-D、M月D日（跨年自動推算正確年份）
+   * - 若該筆未填施作日期，自動退回以送出時間（timestamp）日期為準
    */
   function parseRecordDateTime(rawTimestamp, rawWorkDate) {
     const tsStr = String(rawTimestamp || '').trim();
     const wdStr = String(rawWorkDate || '').trim();
 
-    let dateObj = null;
-
-    // 1. 支援 yyyy-MM-dd HH:mm:ss / yyyy/MM/dd HH:mm:ss / ISO 格式
-    const fullMatch = tsStr.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
-    if (fullMatch) {
-      const y = Number(fullMatch[1]);
-      const m = Number(fullMatch[2]);
-      const d = Number(fullMatch[3]);
-      const hh = Number(fullMatch[4] || 0);
-      const mm = Number(fullMatch[5] || 0);
-      const ss = Number(fullMatch[6] || 0);
-      dateObj = new Date(y, m - 1, d, hh, mm, ss);
+    let tsDateObj = null;
+    const tsFullMatch = tsStr.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (tsFullMatch) {
+      tsDateObj = new Date(
+        Number(tsFullMatch[1]),
+        Number(tsFullMatch[2]) - 1,
+        Number(tsFullMatch[3]),
+        Number(tsFullMatch[4] || 0),
+        Number(tsFullMatch[5] || 0),
+        Number(tsFullMatch[6] || 0)
+      );
     } else if (tsStr) {
       const parsed = new Date(tsStr);
       if (!isNaN(parsed.getTime())) {
-        dateObj = parsed;
+        tsDateObj = parsed;
       }
     }
 
-    // 2. 若 timestamp 無法解析，退回解析 workDate（YYYY-MM-DD / YYYY/MM/DD / M/D）
-    if (!dateObj && wdStr) {
-      const wdFull = wdStr.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    let workDateObj = null;
+    if (wdStr) {
+      const wdFull = wdStr.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
       if (wdFull) {
-        dateObj = new Date(Number(wdFull[1]), Number(wdFull[2]) - 1, Number(wdFull[3]), 0, 0, 0);
+        workDateObj = new Date(
+          Number(wdFull[1]),
+          Number(wdFull[2]) - 1,
+          Number(wdFull[3]),
+          Number(wdFull[4] || 0),
+          Number(wdFull[5] || 0),
+          Number(wdFull[6] || 0)
+        );
       } else {
-        const mdMatch = wdStr.match(/^(\d{1,2})[-/](\d{1,2})$/);
+        const mdMatch = wdStr.match(/^(\d{1,2})\s*[-/月]\s*(\d{1,2})\s*日?$/);
         if (mdMatch) {
-          const now = new Date();
-          dateObj = new Date(now.getFullYear(), Number(mdMatch[1]) - 1, Number(mdMatch[2]), 0, 0, 0);
+          const refDate = tsDateObj || new Date();
+          const refYear = refDate.getFullYear();
+          const m = Number(mdMatch[1]);
+          const d = Number(mdMatch[2]);
+          let candidate = new Date(refYear, m - 1, d, 0, 0, 0);
+          const diffDays = (candidate.getTime() - refDate.getTime()) / (24 * 60 * 60 * 1000);
+          if (diffDays > 90) {
+            candidate = new Date(refYear - 1, m - 1, d, 0, 0, 0);
+          } else if (diffDays < -275) {
+            candidate = new Date(refYear + 1, m - 1, d, 0, 0, 0);
+          }
+          if (!isNaN(candidate.getTime())) {
+            workDateObj = candidate;
+          }
+        } else {
+          const parsedWd = new Date(wdStr);
+          if (!isNaN(parsedWd.getTime())) {
+            workDateObj = parsedWd;
+          }
         }
       }
     }
 
-    if (!dateObj || isNaN(dateObj.getTime())) {
+    const primaryObj = workDateObj || tsDateObj;
+    if (!primaryObj || isNaN(primaryObj.getTime())) {
       return {
         dateIso: getTodayIso(),
         timeHM: '',
+        workSortMs: 0,
         sortMs: 0
       };
     }
 
-    const hasTime = /(\d{1,2}):(\d{2})/.test(tsStr) || tsStr.includes('T');
+    const hasTsTime = Boolean(tsDateObj) && (/(\d{1,2}):(\d{2})/.test(tsStr) || tsStr.includes('T'));
+    const workSortMs = workDateObj ? workDateObj.getTime() : primaryObj.getTime();
+    const submitSortMs = tsDateObj ? tsDateObj.getTime() : workSortMs;
+
     return {
-      dateIso: toIsoDate(dateObj),
-      timeHM: hasTime ? `${pad2(dateObj.getHours())}:${pad2(dateObj.getMinutes())}` : '',
-      sortMs: dateObj.getTime()
+      dateIso: toIsoDate(primaryObj),
+      timeHM: hasTsTime ? `${pad2(tsDateObj.getHours())}:${pad2(tsDateObj.getMinutes())}` : '',
+      workSortMs,
+      sortMs: submitSortMs
     };
   }
 
@@ -193,7 +225,7 @@
       if (reviewState === 'rejected') return; // 嚴格排除已駁回／已退回
 
       const timestamp = String(item.timestamp || item.submittedAt || item.createdAt || '').trim();
-      const workDate = String(item.workDate || item.date || '').trim();
+      const workDate = String(item.workDate || item.date || item.work_date || item['施作日期'] || '').trim();
       const reporter = String(item.reporter || item.worker || item.filledBy || '未署名').trim() || '未署名';
       const siteName = String(item.siteName || item.site || '').trim();
       const building = String(item.building || item.bldg || '').trim();
@@ -229,6 +261,7 @@
             timestamp,
             dateIso: dt.dateIso,
             timeHM: dt.timeHM,
+            workSortMs: dt.workSortMs,
             sortMs: dt.sortMs,
             workDate,
             reviewState,
@@ -258,13 +291,14 @@
 
     rows.forEach(r => {
       const groupTimeKey = r.timestamp || `${r.dateIso}_${r.workDate}`;
-      const cardKey = `${groupTimeKey}||${r.reporter}||${r.siteName}||${r.building}||${r.reviewState}`;
+      const cardKey = `${groupTimeKey}||${r.workDate}||${r.reporter}||${r.siteName}||${r.building}||${r.reviewState}`;
       if (!cardMap.has(cardKey)) {
         const card = {
           cardKey,
           timestamp: r.timestamp,
           dateIso: r.dateIso,
           timeHM: r.timeHM,
+          workSortMs: r.workSortMs,
           sortMs: r.sortMs,
           workDate: r.workDate,
           reviewState: r.reviewState,
@@ -284,6 +318,7 @@
 
       const card = cardMap.get(cardKey);
       card.rawRows.push(r);
+      if (r.workSortMs > card.workSortMs) card.workSortMs = r.workSortMs;
       if (r.sortMs > card.sortMs) card.sortMs = r.sortMs;
       if (r.photoUrl && !card.photoUrls.includes(r.photoUrl)) {
         card.photoUrls.push(r.photoUrl);
@@ -318,8 +353,10 @@
       delete card.taskEntryMap;
     });
 
+    // 依「施作日期（dateIso / workSortMs）」為主由近到遠排序；同施作日期內再依送出時間（sortMs）由新到舊排序
     cards.sort((a, b) => {
       if (b.dateIso !== a.dateIso) return b.dateIso.localeCompare(a.dateIso);
+      if (b.workSortMs !== a.workSortMs) return b.workSortMs - a.workSortMs;
       if (b.sortMs !== a.sortMs) return b.sortMs - a.sortMs;
       return a.siteName.localeCompare(b.siteName);
     });

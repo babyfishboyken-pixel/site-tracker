@@ -20,7 +20,7 @@
 | `report-history.js` | 共用「回報紀錄總表」模組（供 `index.html` 與 `report.html` 共用：呼叫 `action=getApprovedReports`、`mode=recent` 近 30 天極速載入與記憶體快取、選工地／選超過 30 天前日期／載入更早紀錄三情境自動拉取完整歷史、深色客製化工地選單＋放大鏡工地搜尋 Icon、單排「全部／本月／本週」＋右側月曆小 Icon、輕量 HTML/CSS 簽認單排版嚴格依序「樓層 → 項目 → 狀態」與按需 Canvas 補下載 PNG 圖卡，顯示「🟢 已核准」與「🟡 待審核」並嚴格排除「已駁回」） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v29`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v30`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -176,7 +176,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v29'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v30'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './report-history.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -372,7 +372,7 @@
   - 回傳所有 `審核狀態 === "待審核"` 的列及其 1-based `rowNumber`；工務端依相同 `(時間戳記 + 填寫人)` 分組並透過 `report-card.js` 即時渲染成待審核預覽圖卡（附「📷 檢視現場照片」連結），支援「✏️ 編輯（儲存後即時重繪圖卡）」、「✅ 核准並寫入總表」與「❌ 退回／略過」。
 - **讀取歷史回報紀錄總表（`getApprovedReports`）**：`GET ${gasUrl}?action=getApprovedReports`
   - 支援參數：`mode=recent`（初次開啟近 30 天極速載入並暫存記憶體）、`mode=all`（挑選早於 30 天前日期或點擊「載入更早紀錄」時拉取完整歷史）、`siteName=<工地名>`（工地篩選下拉選擇特定工地時拉取該工地全部歷史）。
-  - 由共用模組 `report-history.js` 同時服務主總表（`index.html` 的 `#reportHistoryModal`）與工班回報頁（`report.html` 頂部 `📜 歷史回報紀錄` 分頁）：呈現「🟢 已核准」與「🟡 待審核」並嚴格排除「已駁回／已退回」。頂部凍結篩選列採**深色客製化工地選單**（取代原生白色 `<select>`）搭配右側**放大鏡搜尋工地 Icon**（展開並自動聚焦深色工地關鍵字篩選框）；下方精簡為單排 **`全部`／`本月`／`本週`** 快捷膠囊與同排最右側**精巧月曆小 Icon**（選定日期高亮顯示 `MM/DD` 與 `✕` 清除鈕，移除舊版獨立日期與關鍵字列）。卡片以輕量 HTML/CSS 完整復刻**下載圖卡同款簽認單排版**（頂部品牌色條與案場／棟別／狀態橫幅、中央格線明細表嚴格依序 `樓層 → 項目 → 狀態`、底部 `👷 回報人／施作日期／備註` 簽認列與按需 Canvas 產生 PNG 的 `📥 下載圖卡` 按鈕）。
+  - 由共用模組 `report-history.js` 同時服務主總表（`index.html` 的 `#reportHistoryModal`）與工班回報頁（`report.html` 頂部 `📜 歷史回報紀錄` 分頁）：呈現「🟢 已核准」與「🟡 待審核」並嚴格排除「已駁回／已退回」，**時間軸分組與排序優先以「施作日期（`workDate`）」為主由近到遠**（同施作日再依送出時間由新到舊，無施作日期則退回送出日期）。頂部凍結篩選列採**深色客製化工地選單**（取代原生白色 `<select>`）搭配右側**放大鏡搜尋工地 Icon**（展開並自動聚焦深色工地關鍵字篩選框）；下方精簡為單排 **`全部`／`本月`／`本週`** 快捷膠囊與同排最右側**精巧月曆小 Icon**（選定日期高亮顯示 `MM/DD` 與 `✕` 清除鈕，移除舊版獨立日期與關鍵字列）。卡片以輕量 HTML/CSS 完整復刻**下載圖卡同款簽認單排版**（頂部品牌色條與案場／棟別／狀態橫幅、中央格線明細表嚴格依序 `樓層 → 項目 → 狀態`、底部 `👷 回報人／施作日期／備註` 簽認列與按需 Canvas 產生 PNG 的 `📥 下載圖卡` 按鈕）。
 - **工務審核決議**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`）
   - Body：`{ action: "resolveWorkerReport", decision: "approved" | "rejected", rowNumbers: [2, 3, ...] }`
   - **斷線自動重試機制（`postGasJsonWithRetry`）**：核准過程中的 `addTask`、`updateCell` 與 `resolveWorkerReport` 皆設定單次逾時上限 `6 秒`，遇斷線或逾時自動間隔 `1 秒` 重試、最多重試 `2 次`（共最多嘗試 `3 次`）；寫入過程鎖定按鈕並即時更新進度（`寫入中 (i/N)...`／`訊號不穩，重試中 (i/N)...`）。
