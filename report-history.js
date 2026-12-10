@@ -197,19 +197,19 @@
     return 'done';
   }
 
-  function getWorkStatusBadge(status) {
+  function getLightWorkStatusPill(status) {
     switch (status) {
       case 'partial':
-        return { text: '🟡 跳戶', cls: 'bg-[#FFD700]/20 border-[#FFD700]/55 text-[#fde047]' };
+        return { text: '跳戶/部分', cls: 'bg-[#fef3c7] border-[#fcd34d] text-[#b45309]' };
       case 'issue':
-        return { text: '🔴 缺料/待修', cls: 'bg-[#FF5252]/20 border-[#FF5252]/55 text-[#fca5a5]' };
+        return { text: '缺料/待修', cls: 'bg-[#fee2e2] border-[#fca5a5] text-[#dc2626]' };
       case 'exempt':
-        return { text: '⬛ 不必施作', cls: 'bg-zinc-900 border-zinc-600 text-zinc-300' };
+        return { text: '不必施作', cls: 'bg-[#f4f4f5] border-[#a1a1aa] text-[#3f3f46]' };
       case 'none':
-        return { text: '⬜ 未施作', cls: 'bg-slate-800 border-slate-600 text-slate-300' };
+        return { text: '未施作', cls: 'bg-[#f1f5f9] border-[#cbd5e1] text-[#475569]' };
       case 'done':
       default:
-        return { text: '🟢 已完工', cls: 'bg-[#00FF00]/15 border-emerald-400/50 text-[#4ade80]' };
+        return { text: '已完工', cls: 'bg-[#dcfce7] border-[#86efac] text-[#15803d]' };
     }
   }
 
@@ -292,8 +292,10 @@
   }
 
   /**
-   * 依（時間戳記／日期 + 回報人 + 案場 + 棟別 + 審核狀態）分組為簽認單卡片，
-   * 卡片內同工項同狀態自動合併連續樓層（如 15~11F），並保留原始列供按需繪製 PNG 圖卡
+   * 依（時間戳記／日期 + 施作日期 + 回報人 + 案場 + 審核狀態）分組為白底正式紀錄單卡片，
+   * 卡片內採兩階段彙總：
+   *   1) 同「棟別＋工項＋施工狀態」先合併連續樓層區間（如 15~2F、15~11F、9~3F）
+   *   2) 再依同「棟別＋樓層區間＋施工狀態」自動將多項工項合併為同一彙總區塊（頓號串接）
    */
   function groupRecordsToCards(rows, sitesLookup) {
     const cardMap = new Map();
@@ -301,7 +303,7 @@
 
     rows.forEach(r => {
       const groupTimeKey = r.timestamp || `${r.dateIso}_${r.workDate}`;
-      const cardKey = `${groupTimeKey}||${r.workDate}||${r.reporter}||${r.siteName}||${r.building}||${r.reviewState}`;
+      const cardKey = `${groupTimeKey}||${r.workDate}||${r.reporter}||${r.siteName}||${r.reviewState}`;
       if (!cardMap.has(cardKey)) {
         const card = {
           cardKey,
@@ -314,9 +316,11 @@
           reviewState: r.reviewState,
           reporter: r.reporter,
           siteName: r.siteName || '未命名案場',
+          buildings: [],
           building: r.building || '',
           taskEntryMap: new Map(),
           taskEntries: [],
+          mergedBlocks: [],
           notes: [],
           photoUrls: [],
           rawFloors: [],
@@ -330,6 +334,10 @@
       card.rawRows.push(r);
       if (r.workSortMs > card.workSortMs) card.workSortMs = r.workSortMs;
       if (r.sortMs > card.sortMs) card.sortMs = r.sortMs;
+      if (r.building && !card.buildings.includes(r.building)) {
+        card.buildings.push(r.building);
+        if (!card.building) card.building = r.building;
+      }
       if (r.photoUrl && !card.photoUrls.includes(r.photoUrl)) {
         card.photoUrls.push(r.photoUrl);
       }
@@ -340,9 +348,15 @@
         card.rawFloors.push(r.floor);
       }
 
-      const entryKey = `${r.task}||${r.status}`;
+      // Pass 1：依「棟別 + 工項 + 施工狀態」收集該工項的所有樓層
+      const entryKey = `${r.building || ''}||${r.task || ''}||${r.status}`;
       if (!card.taskEntryMap.has(entryKey)) {
-        const te = { task: r.task || '未指定工項', status: r.status, floors: [] };
+        const te = {
+          building: r.building || '',
+          task: r.task || '未指定工項',
+          status: r.status,
+          floors: []
+        };
         card.taskEntryMap.set(entryKey, te);
         card.taskEntries.push(te);
       }
@@ -356,9 +370,32 @@
     cards.forEach(card => {
       const siteObj = lookupArr.find(s => s && s.name === card.siteName);
       const siteFloors = siteObj?.floors || null;
+
+      // Pass 2：依「棟別 + 樓層區間字串 + 施工狀態」自動彙總合併工項清單
+      const mergedMap = new Map();
+      const mergedBlocks = [];
       card.taskEntries.forEach(te => {
         te.floorSummary = formatFloorCompact(te.floors, siteFloors);
+        const mKey = `${te.building}||${te.floorSummary}||${te.status}`;
+        if (!mergedMap.has(mKey)) {
+          const blk = {
+            building: te.building,
+            floorSummary: te.floorSummary,
+            floors: [...te.floors],
+            status: te.status,
+            tasks: []
+          };
+          mergedMap.set(mKey, blk);
+          mergedBlocks.push(blk);
+        }
+        const blk = mergedMap.get(mKey);
+        if (te.task && !blk.tasks.includes(te.task)) {
+          blk.tasks.push(te.task);
+        }
       });
+
+      card.mergedBlocks = mergedBlocks;
+      card.building = card.buildings.join('、') || card.building;
       card.noteText = card.notes.join('；');
       delete card.taskEntryMap;
     });
@@ -660,28 +697,30 @@
 
       try {
         const sitesLookup = typeof getSites === 'function' ? getSites() : [];
-        const blocks = typeof global.ReportCard.rowsToCardBlocks === 'function'
-          ? global.ReportCard.rowsToCardBlocks(card.rawRows || [], sitesLookup)
-          : card.taskEntries.map(te => ({
+        const blocks = (Array.isArray(card.mergedBlocks) && card.mergedBlocks.length > 0)
+          ? card.mergedBlocks.map((blk, bIdx) => ({
               siteName: card.siteName,
-              building: card.building,
-              floors: te.floors,
-              floorSummary: te.floorSummary,
-              tasks: [te.task],
-              status: te.status,
-              note: card.noteText
-            }));
+              building: blk.building,
+              floors: blk.floors || [],
+              floorSummary: blk.floorSummary,
+              tasks: blk.tasks || [],
+              status: blk.status,
+              note: bIdx === 0 ? (card.noteText || '') : ''
+            }))
+          : (typeof global.ReportCard.rowsToCardBlocks === 'function'
+            ? global.ReportCard.rowsToCardBlocks(card.rawRows || [], sitesLookup)
+            : []);
 
         const isPending = card.reviewState === 'pending';
         const workDateLabel = card.workDate || formatShortMD(card.dateIso) || card.dateIso;
         const footerTime = card.timestamp || `${card.dateIso}${card.timeHM ? ' ' + card.timeHM : ''}`;
 
         const canvas = global.ReportCard.renderCardCanvas({
-          title: isPending ? '工程施工進度回報單' : '工程進度正式核准紀錄單',
-          badgeText: isPending ? '已送出待審核' : '已核准入表',
-          accentColor: isPending ? '#ea580c' : '#059669',
-          siteHeaderBg: isPending ? '#fff7ed' : '#ecfdf5',
-          siteHeaderText: isPending ? '#9a3412' : '#065f46',
+          title: isPending ? '工程進度待審核紀錄單' : '工程進度正式核准紀錄單',
+          badgeText: isPending ? '待審核確認' : '已核准入表',
+          accentColor: isPending ? '#d97706' : '#059669',
+          siteHeaderBg: '#ecfdf5',
+          siteHeaderText: '#065f46',
           workDate: workDateLabel,
           reporter: card.reporter,
           footerText: `回報時間：${footerTime}　｜　工地立面進度看板`,
@@ -1136,99 +1175,94 @@
 
         const cardsHtml = dg.items.map(({ card, flatIdx }) => {
           const isPending = card.reviewState === 'pending';
-          const topAccentCls = isPending
-            ? 'bg-gradient-to-r from-orange-500 via-amber-400 to-orange-500'
-            : 'bg-gradient-to-r from-emerald-600 via-emerald-400 to-teal-500';
+          const topBarColor = isPending ? '#d97706' : '#059669';
+          const docTitle = isPending ? '工程進度待審核紀錄單' : '工程進度正式核准紀錄單';
+          const badgeLabel = isPending ? '待審核確認' : '已核准入表';
 
-          const reviewBadgeHtml = isPending
-            ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-300 text-[11px] font-extrabold whitespace-nowrap">🟡 待審核</span>'
-            : '<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 text-[11px] font-extrabold whitespace-nowrap">🟢 已核准</span>';
+          const displayWorkDate = card.workDate || formatShortMD(card.dateIso) || card.dateIso;
+          const footerTime = card.timestamp || `${card.dateIso}${card.timeHM ? ' ' + card.timeHM : ''}`;
 
-          // 中央格線明細表：嚴格依序「樓層 → 項目 → 狀態」
-          const tableRowsHtml = card.taskEntries.map((te, rowIdx) => {
-            const stInfo = getWorkStatusBadge(te.status);
-            const rowStyle = rowIdx % 2 === 1 ? 'background-color: rgba(255, 255, 255, 0.03);' : '';
+          const noteHtml = card.noteText
+            ? `<div class="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap break-words"><span class="font-extrabold text-slate-500">備註：</span>${escapeHtml(card.noteText)}</div>`
+            : '';
+
+          // 依「棟別 ＋ 樓層 ＋ 施工狀態」彙總合併後之明細區塊，彼此以淺灰虛線分隔
+          const blocksHtml = (card.mergedBlocks || []).map(blk => {
+            const stPill = getLightWorkStatusPill(blk.status);
+            const headlineText = [blk.building, blk.floorSummary].filter(Boolean).join('　');
+            const taskJoined = (blk.tasks || []).join('、');
             return `
-              <tr style="${rowStyle}">
-                <td class="py-2 px-2 sm:px-2.5 border-r align-middle" style="border-color: ${dayTheme.border};">
-                  ${te.floorSummary
-                    ? `<span class="inline-block px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/40 font-mono text-[11px] sm:text-xs font-extrabold text-sky-200 leading-tight break-words">${escapeHtml(te.floorSummary)}</span>`
-                    : '<span class="text-[11px] text-slate-500">—</span>'}
-                </td>
-                <td class="py-2 px-2 sm:px-2.5 border-r align-middle" style="border-color: ${dayTheme.border};">
-                  <span class="text-xs sm:text-sm font-extrabold text-white leading-snug break-words">${escapeHtml(te.task)}</span>
-                </td>
-                <td class="py-2 px-1.5 sm:px-2 text-center align-middle">
-                  <span class="inline-flex items-center justify-center px-2 py-0.5 rounded-md border text-[11px] font-extrabold leading-tight whitespace-nowrap ${stInfo.cls}">${stInfo.text}</span>
-                </td>
-              </tr>
+              <div class="py-2.5 border-b border-dashed border-slate-200 last:border-b-0">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="text-[13px] sm:text-sm font-black text-slate-900 leading-snug break-words">
+                    • ${escapeHtml(headlineText || '未指定樓層')}
+                  </div>
+                  <span class="px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold leading-tight whitespace-nowrap shrink-0 ${stPill.cls}">
+                    ${stPill.text}
+                  </span>
+                </div>
+                <div class="mt-1 pl-3.5 text-xs sm:text-[13px] font-bold text-slate-700 leading-relaxed break-words">
+                  工項：${escapeHtml(taskJoined || '未指定工項')}
+                </div>
+              </div>
             `;
           }).join('');
 
           const photoHtml = card.photoUrls.length > 0
             ? card.photoUrls.map((url, idx) => `
                 <a href="${escapeHtml(url)}" target="_blank" rel="noopener"
-                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 text-[11px] font-bold">
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-[11px] font-bold">
                   <span>📷</span><span>照片${card.photoUrls.length > 1 ? ` #${idx + 1}` : ''}</span>
                 </a>
               `).join('')
             : '';
 
-          const noteHtml = card.noteText
-            ? `<div class="px-2.5 py-1.5 rounded-lg border text-xs text-slate-200 leading-relaxed whitespace-pre-wrap break-words" style="background-color: rgba(2, 6, 23, 0.45); border-color: ${dayTheme.border};"><span class="text-slate-400 font-bold">備註：</span>${escapeHtml(card.noteText)}</div>`
-            : '';
-
-          const displayWorkDate = card.workDate || formatShortMD(card.dateIso) || card.dateIso;
-
           return `
-            <article style="background-color: ${dayTheme.bg}; border-color: ${dayTheme.border}; border-left-color: ${dayTheme.accent};"
-              class="rounded-2xl border border-l-4 shadow-lg overflow-hidden transition-colors">
-              <!-- 簽認單頂部品牌色條 -->
-              <div class="h-1 ${topAccentCls}"></div>
+            <article class="rounded-2xl bg-white border border-slate-200 shadow-md overflow-hidden">
+              <!-- 1. 頂部 5px 實心狀態色條（已核准 #059669 / 待審核 #d97706） -->
+              <div style="height: 5px; background-color: ${topBarColor};"></div>
 
-              <!-- 圖卡頂部標題橫幅：左側 [案場] + [棟別]，右側 審核徽章 + 時間 -->
-              <div class="px-3.5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2"
-                style="background-color: ${dayTheme.headerBg}; border-color: ${dayTheme.border};">
-                <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-                  <span class="text-xs sm:text-sm font-black text-white tracking-wide truncate max-w-[210px]">【${escapeHtml(card.siteName)}】</span>
-                  ${card.building ? `<span class="px-2 py-0.5 rounded-md border text-xs font-extrabold shrink-0" style="background-color: ${dayTheme.badgeBg}; border-color: ${dayTheme.badgeBorder}; color: ${dayTheme.badgeText};">${escapeHtml(card.building)}</span>` : ''}
+              <!-- 白底正式紀錄單主體 -->
+              <div class="p-3.5 sm:p-4">
+                <!-- 2. 單據標題與填寫資訊區 -->
+                <div class="flex items-center justify-between gap-2">
+                  <h5 class="text-[15px] sm:text-base font-black text-slate-900 tracking-tight leading-snug">
+                    ${docTitle}
+                  </h5>
+                  <span style="background-color: ${topBarColor};"
+                    class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-white whitespace-nowrap shrink-0">
+                    ${badgeLabel}
+                  </span>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  ${reviewBadgeHtml}
-                  ${card.timeHM ? `<span class="font-mono text-[11px] font-bold text-slate-400">${escapeHtml(card.timeHM)}</span>` : ''}
-                </div>
-              </div>
 
-              <!-- 圖卡中央格線明細表（嚴格依序：樓層 → 項目 → 狀態） -->
-              <div class="p-2.5 sm:p-3">
-                <div class="rounded-xl border overflow-hidden" style="border-color: ${dayTheme.border}; background-color: rgba(2, 6, 23, 0.32);">
-                  <table class="w-full border-collapse text-left">
-                    <thead>
-                      <tr class="border-b text-[11px] font-extrabold text-slate-300 tracking-wider" style="background-color: rgba(2, 6, 23, 0.42); border-color: ${dayTheme.border};">
-                        <th class="py-1.5 px-2 sm:px-2.5 border-r w-[26%] sm:w-[22%] whitespace-nowrap" style="border-color: ${dayTheme.border};">樓層</th>
-                        <th class="py-1.5 px-2 sm:px-2.5 border-r" style="border-color: ${dayTheme.border};">項目</th>
-                        <th class="py-1.5 px-1.5 sm:px-2 text-center w-[30%] sm:w-[25%] whitespace-nowrap">狀態</th>
-                      </tr>
-                    </thead>
-                    <tbody class="divide-y" style="border-color: ${dayTheme.border};">
-                      ${tableRowsHtml}
-                    </tbody>
-                  </table>
+                <div class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs sm:text-[13px] font-bold text-slate-600">
+                  <span>施作日期：${escapeHtml(displayWorkDate)}</span>
+                  <span>填寫人：${escapeHtml(card.reporter)}</span>
                 </div>
-              </div>
 
-              <!-- 圖卡底部簽認資訊列 ＋ 補下載 PNG 圖卡按鈕 -->
-              <div class="px-3.5 py-2.5 border-t space-y-2" style="background-color: ${dayTheme.footerBg}; border-color: ${dayTheme.border};">
                 ${noteHtml}
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex items-center gap-x-2.5 gap-y-1 flex-wrap text-[11px] text-slate-300 min-w-0">
-                    <span class="font-extrabold text-slate-100">👷 ${escapeHtml(card.reporter)}</span>
-                    ${displayWorkDate ? `<span class="text-slate-400">施作日期：<span class="font-mono font-bold text-slate-200">${escapeHtml(displayWorkDate)}</span></span>` : ''}
+
+                <!-- 深色實線分隔線（1.5px solid #1e293b） -->
+                <div class="mt-2.5" style="border-bottom: 1.5px solid #1e293b;"></div>
+
+                <!-- 3. 案場名稱橫幅（淺薄荷綠 #ecfdf5 ＋ 深綠粗體） -->
+                <div class="mt-3 px-3 py-1.5 rounded-lg" style="background-color: #ecfdf5; color: #065f46;">
+                  <div class="text-xs sm:text-sm font-black tracking-wide truncate">【${escapeHtml(card.siteName)}】</div>
+                </div>
+
+                <!-- 4. 依「棟別 ＋ 樓層 ＋ 施工狀態」彙總合併之工項明細 -->
+                <div class="mt-1">
+                  ${blocksHtml}
+                </div>
+
+                <!-- 5. 底部資訊列與淺色系「📥 下載圖卡」按鈕 -->
+                <div class="mt-2 pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 font-medium min-w-0">
+                    <span class="font-mono">回報時間：${escapeHtml(footerTime)}</span>
                     ${photoHtml}
                   </div>
                   <button type="button" data-download-card-idx="${flatIdx}"
-                    class="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 active:scale-95 transition border text-[11px] font-extrabold flex items-center gap-1 shadow-sm"
-                    style="border-color: ${dayTheme.badgeBorder}; color: ${dayTheme.badgeText};">
+                    class="shrink-0 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 active:scale-95 transition border border-slate-300 text-[11px] font-extrabold text-slate-700 flex items-center gap-1 shadow-sm">
                     <span>📥</span><span>下載圖卡</span>
                   </button>
                 </div>

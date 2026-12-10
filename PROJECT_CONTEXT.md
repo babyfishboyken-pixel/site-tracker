@@ -17,10 +17,10 @@
 | `index.html` | 工務端主看板 SPA（立面色塊看板、可展開具名標籤與三層聯動凍結二維對照矩陣熱力圖、統一分享彈窗含棟別／工項篩選矩陣圖卡與唯讀連結、`?readonly=1` 唯讀檢視模式、圖卡化待審核回報中心、📜 回報紀錄總表檢視視窗） |
 | `report.html` | 工班專用極簡回報頁（單一固定入口、頂部「📝 填寫回報｜📜 歷史回報紀錄」雙分頁切換、案場連動自選、隱私隔離、免施作工項反灰鎖定與部分樓層免施作自動跳過、已完工樓層低調「已完」標記與送出前重疊確認彈窗、動態新增工地案場含相似名稱防呆、三欄工項按鈕網格含虛線「＋ 新增施工工項」彈窗與 `worker_custom_sites_tasks_v1` 本機自訂持久化即選、多筆區塊低飽和柔和循環背景色與左側微色條、兩段式預覽圖卡、防連點唯一單號 `submissionId`、斷線自動重試與 `worker_report_draft` 本機草稿暫存重送） |
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
-| `report-history.js` | 共用「回報紀錄總表」模組（供 `index.html` 與 `report.html` 共用：呼叫 `action=getApprovedReports`、`mode=recent` 近 30 天極速載入與記憶體快取、選工地／選超過 30 天前日期／載入更早紀錄三情境自動拉取完整歷史、深色客製化工地選單＋放大鏡工地搜尋 Icon、單排「全部／本月／本週」＋右側月曆小 Icon、輕量 HTML/CSS 簽認單排版嚴格依序「樓層 → 項目 → 狀態」與按需 Canvas 補下載 PNG 圖卡，顯示「🟢 已核准」與「🟡 待審核」並嚴格排除「已駁回」） |
+| `report-history.js` | 共用「回報紀錄總表」模組（供 `index.html` 與 `report.html` 共用：呼叫 `action=getApprovedReports`、`mode=recent` 近 30 天極速載入與記憶體快取、選工地／選超過 30 天前日期／載入更早紀錄三情境自動拉取完整歷史、深色客製化工地選單＋放大鏡工地搜尋＋月曆小 Icon、全部／本月／本週＋重整鈕、純白底正式紀錄單排版含 5px 狀態色條與淺薄荷綠案場橫幅、依「棟別＋樓層＋施工狀態」自動彙總合併工項、按需補下載一致版面 PNG 圖卡，顯示已核准與待審核並嚴格排除已駁回） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v32`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v33`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -175,7 +175,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v32'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v33'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './report-history.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -371,7 +371,7 @@
   - 回傳所有 `審核狀態 === "待審核"` 的列及其 1-based `rowNumber`；工務端依相同 `(時間戳記 + 填寫人)` 分組並透過 `report-card.js` 即時渲染成待審核預覽圖卡（附「📷 檢視現場照片」連結），支援「✏️ 編輯（儲存後即時重繪圖卡）」、「✅ 核准並寫入總表」與「❌ 退回／略過」。
 - **讀取歷史回報紀錄總表（`getApprovedReports`）**：`GET ${gasUrl}?action=getApprovedReports`
   - 支援參數：`mode=recent`（初次開啟近 30 天極速載入並暫存記憶體）、`mode=all`（挑選早於 30 天前日期或點擊「載入更早紀錄」時拉取完整歷史）、`siteName=<工地名>`（工地篩選下拉選擇特定工地時拉取該工地全部歷史）。
-  - 由共用模組 `report-history.js` 同時服務主總表（`index.html` 的 `#reportHistoryModal`）與工班回報頁（`report.html` 頂部 `📜 歷史回報紀錄` 分頁）：呈現「🟢 已核准」與「🟡 待審核」並嚴格排除「已駁回／已退回」，**時間軸分組與排序優先以「施作日期（`workDate`）」為主由近到遠**（同施作日再依送出時間由新到舊，無施作日期則退回送出日期）。頂部凍結篩選列第一排採**深色客製化工地選單**（取代原生白色 `<select>`）搭配右側**放大鏡搜尋工地 Icon**與**月曆小 Icon**（選定日期高亮顯示 `MM/DD` 與 `✕` 清除鈕）；第二排為 **`全部`／`本月`／`本週`** 快捷膠囊與右側 **`🔄 重整`** 按鈕。卡片以輕量 HTML/CSS 復刻**下載圖卡同款簽認單排版**（中央格線明細表嚴格依序 `樓層 → 項目 → 狀態`、底部簽認列與按需 `📥 下載圖卡` 按鈕），並套用與工班回報頁「再添一筆」同款之 5 色低飽和柔和循環配色（`DAY_GROUP_THEMES`），**同一工作日圖卡同色、不同工作日循環換色**。
+  - 由共用模組 `report-history.js` 同時服務主總表（`index.html` 的 `#reportHistoryModal`）與工班回報頁（`report.html` 頂部 `📜 歷史回報紀錄` 分頁）：呈現「🟢 已核准」與「🟡 待審核」並嚴格排除「已駁回／已退回」，**時間軸分組與排序優先以「施作日期（`workDate`）」為主由近到遠**（同施作日再依送出時間由新到舊，無施作日期則退回送出日期）。頂部凍結篩選列第一排採**深色客製化工地選單**（取代原生白色 `<select>`）搭配右側**放大鏡搜尋工地 Icon**與**月曆小 Icon**（選定日期高亮顯示 `MM/DD` 與 `✕` 清除鈕）；第二排為 **`全部`／`本月`／`本週`** 快捷膠囊與右側 **`🔄 重整`** 按鈕。下方回報卡片全面改採與匯出圖卡一致之**純白底正式紀錄單排版**（頂部 5px 實心翡翠綠 `#059669`／琥珀黃 `#d97706` 色條、標題 `工程進度正式核准紀錄單`／`工程進度待審核紀錄單` 與實心狀態徽章、`施作日期／填寫人` 與深色 1.5px 分隔線、淺薄荷綠 `#ecfdf5` 案場橫幅），並採兩階段自動彙總邏輯將同「**棟別 ＋ 樓層 ＋ 施工狀態**」的多項工項合併為單一區塊（`• 棟別　樓層` ＋ 狀態膠囊 ＋ `工項：A、B、C...`，不同區塊以淺灰虛線分隔），底部呈現 `回報時間` 與淺色系按需 **`📥 下載圖卡`** 按鈕。
 - **單一封包雲端接力寫入 API（`packagedBatchWrite`）**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`）
   - Body：`{ action: "packagedBatchWrite", packageId, sentAt, items: [{ itemId, kind, reportId, rowNumber, siteName, building, floor, task, status, date, note }], tasksToCreate: [{ siteName, taskName }], reports: [{ itemId, reportId, decision, reporter, workDate, timestamp, allRowNumbers, cellItemIds }] }`
   - 後端自動維護隱藏分頁 **`雲端寫入緩衝區`** 進行 `itemId` 去重與處理登記，單次流程內寫入所有案場總表；若工班回報部分失敗，自動將已成功列標記 `已核准`、將失敗列瘦身保留為 `待審核` 並於備註寫入 `[部分寫入失敗：已寫入 X 筆，僅剩此 Y 筆未寫入（原因：...）]`，且只要有任何失敗即自動透過 `MailApp.sendEmail` 寄發 Gmail 失敗警報信。
