@@ -222,6 +222,39 @@
   }
 
   /**
+   * 拆分並正規化「施作日期」與「實際備註文字」，避免備註中重複顯示施作日期或「備註：」前綴
+   */
+  function parseHistoryWorkDateAndNote(rawWorkDate, rawNote) {
+    let workDate = String(rawWorkDate || '').trim();
+    let note = String(rawNote || '').trim();
+
+    // 1. 若 workDate 含有「M/D(備註)」格式，拆分日期與括號內實際備註
+    const wdParen = workDate.match(/^([^(（]+?)\s*[（(](.+)[）)]$/);
+    if (wdParen) {
+      workDate = wdParen[1].trim();
+      const extracted = wdParen[2].trim();
+      if (extracted && !note) {
+        note = extracted;
+      }
+    }
+
+    // 2. 若 note 開頭或單獨包含「施作日期：...」字樣，拆分日期並自備註剔除以免重複顯示
+    if (note) {
+      const dateInNoteMatch = note.match(/^(?:施作日期|施工日期)\s*[:：]\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2})(?:\s*[｜|,，；;\s]\s*|\s*$)/);
+      if (dateInNoteMatch) {
+        if (!workDate) {
+          workDate = dateInNoteMatch[1].trim();
+        }
+        note = note.slice(dateInNoteMatch[0].length).trim();
+      }
+      // 若 note 仍殘留前導「備註：」前綴則去除，統一由渲染層補上單一「備註：」
+      note = note.replace(/^備註\s*[:：]\s*/, '').trim();
+    }
+
+    return { workDate, note };
+  }
+
+  /**
    * 將後端回傳的原始明細列（支援扁平列或預分組物件）正規化並嚴格剔除「已駁回／已退回」
    */
   function normalizeRawRows(rawList) {
@@ -235,12 +268,13 @@
       if (reviewState === 'rejected') return; // 嚴格排除已駁回／已退回
 
       const timestamp = String(item.timestamp || item.submittedAt || item.createdAt || '').trim();
-      const workDate = String(item.workDate || item.date || item.work_date || item['施作日期'] || '').trim();
+      const rawWorkDate = String(item.workDate || item.date || item.work_date || item['施作日期'] || '').trim();
+      const rawNote = String(item.note || item.remark || '').trim();
+      const { workDate, note } = parseHistoryWorkDateAndNote(rawWorkDate, rawNote);
       const reporter = String(item.reporter || item.worker || item.filledBy || '未署名').trim() || '未署名';
       const siteName = String(item.siteName || item.site || '').trim();
       const building = String(item.building || item.bldg || '').trim();
       const status = normalizeWorkStatus(item.status ?? item.workStatus ?? 'done');
-      const note = String(item.note || item.remark || '').trim();
       const photoUrl = String(item.photoUrl || item.photo || '').trim();
       const dt = parseRecordDateTime(timestamp, workDate);
 
@@ -348,13 +382,14 @@
         card.rawFloors.push(r.floor);
       }
 
-      // Pass 1：依「棟別 + 工項 + 施工狀態」收集該工項的所有樓層
-      const entryKey = `${r.building || ''}||${r.task || ''}||${r.status}`;
+      // Pass 1：與 report-card.js rowsToCardBlocks 100% 對齊，依「棟別 + 工項 + 施工狀態 + 備註」合併樓層
+      const entryKey = `${r.building || ''}||${r.task || ''}||${r.status}||${r.note || ''}`;
       if (!card.taskEntryMap.has(entryKey)) {
         const te = {
           building: r.building || '',
           task: r.task || '未指定工項',
           status: r.status,
+          note: r.note || '',
           floors: []
         };
         card.taskEntryMap.set(entryKey, te);
@@ -371,30 +406,42 @@
       const siteObj = lookupArr.find(s => s && s.name === card.siteName);
       const siteFloors = siteObj?.floors || null;
 
-      // Pass 2：依「棟別 + 樓層區間字串 + 施工狀態」自動彙總合併工項清單
-      const mergedMap = new Map();
-      const mergedBlocks = [];
-      card.taskEntries.forEach(te => {
-        te.floorSummary = formatFloorCompact(te.floors, siteFloors);
-        const mKey = `${te.building}||${te.floorSummary}||${te.status}`;
-        if (!mergedMap.has(mKey)) {
-          const blk = {
-            building: te.building,
-            floorSummary: te.floorSummary,
-            floors: [...te.floors],
-            status: te.status,
-            tasks: []
-          };
-          mergedMap.set(mKey, blk);
-          mergedBlocks.push(blk);
-        }
-        const blk = mergedMap.get(mKey);
-        if (te.task && !blk.tasks.includes(te.task)) {
-          blk.tasks.push(te.task);
-        }
-      });
+      // Pass 2：優先共用 ReportCard.rowsToCardBlocks（確保網頁白底卡片與下載 PNG 彙總與備註 100% 一致）
+      if (global.ReportCard && typeof global.ReportCard.rowsToCardBlocks === 'function') {
+        card.mergedBlocks = global.ReportCard.rowsToCardBlocks(card.rawRows, lookupArr).map(b => ({
+          building: String(b.building || '').trim(),
+          floorSummary: String(b.floorSummary || '').trim(),
+          floors: Array.isArray(b.floors) ? [...b.floors] : [],
+          status: b.status || 'done',
+          tasks: Array.isArray(b.tasks) ? [...b.tasks] : [],
+          note: String(b.note || '').trim()
+        }));
+      } else {
+        const mergedMap = new Map();
+        const mergedBlocks = [];
+        card.taskEntries.forEach(te => {
+          te.floorSummary = formatFloorCompact(te.floors, siteFloors);
+          const mKey = `${te.building}||${te.floorSummary}||${te.status}||${te.note || ''}`;
+          if (!mergedMap.has(mKey)) {
+            const blk = {
+              building: te.building,
+              floorSummary: te.floorSummary,
+              floors: [...te.floors],
+              status: te.status,
+              tasks: [],
+              note: te.note || ''
+            };
+            mergedMap.set(mKey, blk);
+            mergedBlocks.push(blk);
+          }
+          const blk = mergedMap.get(mKey);
+          if (te.task && !blk.tasks.includes(te.task)) {
+            blk.tasks.push(te.task);
+          }
+        });
+        card.mergedBlocks = mergedBlocks;
+      }
 
-      card.mergedBlocks = mergedBlocks;
       card.building = card.buildings.join('、') || card.building;
       card.noteText = card.notes.join('；');
       delete card.taskEntryMap;
@@ -697,19 +744,17 @@
 
       try {
         const sitesLookup = typeof getSites === 'function' ? getSites() : [];
-        const blocks = (Array.isArray(card.mergedBlocks) && card.mergedBlocks.length > 0)
-          ? card.mergedBlocks.map((blk, bIdx) => ({
+        const blocks = typeof global.ReportCard.rowsToCardBlocks === 'function'
+          ? global.ReportCard.rowsToCardBlocks(card.rawRows || [], sitesLookup)
+          : (card.mergedBlocks || []).map(blk => ({
               siteName: card.siteName,
               building: blk.building,
               floors: blk.floors || [],
               floorSummary: blk.floorSummary,
               tasks: blk.tasks || [],
               status: blk.status,
-              note: bIdx === 0 ? (card.noteText || '') : ''
-            }))
-          : (typeof global.ReportCard.rowsToCardBlocks === 'function'
-            ? global.ReportCard.rowsToCardBlocks(card.rawRows || [], sitesLookup)
-            : []);
+              note: blk.note || ''
+            }));
 
         const isPending = card.reviewState === 'pending';
         const workDateLabel = card.workDate || formatShortMD(card.dateIso) || card.dateIso;
@@ -1182,28 +1227,30 @@
           const displayWorkDate = card.workDate || formatShortMD(card.dateIso) || card.dateIso;
           const footerTime = card.timestamp || `${card.dateIso}${card.timeHM ? ' ' + card.timeHM : ''}`;
 
-          const noteHtml = card.noteText
-            ? `<div class="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap break-words"><span class="font-extrabold text-slate-500">備註：</span>${escapeHtml(card.noteText)}</div>`
-            : '';
-
-          // 依「棟別 ＋ 樓層 ＋ 施工狀態」彙總合併後之明細區塊，彼此以淺灰虛線分隔
+          // 依「棟別 ＋ 樓層 ＋ 施工狀態 ＋ 備註」彙總合併之明細區塊，排版與備註呈現 100% 對齊 report-card.js
           const blocksHtml = (card.mergedBlocks || []).map(blk => {
             const stPill = getLightWorkStatusPill(blk.status);
             const headlineText = [blk.building, blk.floorSummary].filter(Boolean).join('　');
             const taskJoined = (blk.tasks || []).join('、');
+            const blkNote = String(blk.note || '').trim();
             return `
-              <div class="py-2.5 border-b border-dashed border-slate-200 last:border-b-0">
+              <div class="py-2 border-b border-dashed border-slate-200 last:border-b-0">
                 <div class="flex items-center justify-between gap-2">
-                  <div class="text-[13px] sm:text-sm font-black text-slate-900 leading-snug break-words">
+                  <div class="text-[13px] sm:text-sm font-black text-[#0f172a] leading-tight break-words">
                     • ${escapeHtml(headlineText || '未指定樓層')}
                   </div>
                   <span class="px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold leading-tight whitespace-nowrap shrink-0 ${stPill.cls}">
                     ${stPill.text}
                   </span>
                 </div>
-                <div class="mt-1 pl-3.5 text-xs sm:text-[13px] font-bold text-slate-700 leading-relaxed break-words">
+                <div class="mt-0.5 pl-3.5 text-xs sm:text-[13px] font-bold text-[#1e293b] leading-snug break-words">
                   工項：${escapeHtml(taskJoined || '未指定工項')}
                 </div>
+                ${blkNote ? `
+                  <div class="mt-0.5 pl-3.5 text-[11px] sm:text-xs font-medium text-[#475569] leading-snug whitespace-pre-wrap break-words">
+                    備註：${escapeHtml(blkNote)}
+                  </div>
+                ` : ''}
               </div>
             `;
           }).join('');
@@ -1222,11 +1269,11 @@
               <!-- 1. 頂部 5px 實心狀態色條（已核准 #059669 / 待審核 #d97706） -->
               <div style="height: 5px; background-color: ${topBarColor};"></div>
 
-              <!-- 白底正式紀錄單主體 -->
-              <div class="p-3.5 sm:p-4">
+              <!-- 白底正式紀錄單主體（精簡緊湊內距，對齊匯出圖卡比例） -->
+              <div class="px-3.5 py-3 sm:px-4 sm:py-3.5">
                 <!-- 2. 單據標題與填寫資訊區 -->
                 <div class="flex items-center justify-between gap-2">
-                  <h5 class="text-[15px] sm:text-base font-black text-slate-900 tracking-tight leading-snug">
+                  <h5 class="text-[15px] sm:text-base font-black text-[#0f172a] tracking-tight leading-snug">
                     ${docTitle}
                   </h5>
                   <span style="background-color: ${topBarColor};"
@@ -1235,29 +1282,27 @@
                   </span>
                 </div>
 
-                <div class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs sm:text-[13px] font-bold text-slate-600">
+                <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs sm:text-[13px] font-bold text-[#334155]">
                   <span>施作日期：${escapeHtml(displayWorkDate)}</span>
                   <span>填寫人：${escapeHtml(card.reporter)}</span>
                 </div>
 
-                ${noteHtml}
-
                 <!-- 深色實線分隔線（1.5px solid #1e293b） -->
-                <div class="mt-2.5" style="border-bottom: 1.5px solid #1e293b;"></div>
+                <div class="mt-2" style="border-bottom: 1.5px solid #1e293b;"></div>
 
                 <!-- 3. 案場名稱橫幅（淺薄荷綠 #ecfdf5 ＋ 深綠粗體） -->
-                <div class="mt-3 px-3 py-1.5 rounded-lg" style="background-color: #ecfdf5; color: #065f46;">
+                <div class="mt-2.5 px-2.5 py-1 rounded-lg" style="background-color: #ecfdf5; color: #065f46;">
                   <div class="text-xs sm:text-sm font-black tracking-wide truncate">【${escapeHtml(card.siteName)}】</div>
                 </div>
 
-                <!-- 4. 依「棟別 ＋ 樓層 ＋ 施工狀態」彙總合併之工項明細 -->
-                <div class="mt-1">
+                <!-- 4. 依「棟別 ＋ 樓層 ＋ 施工狀態 ＋ 備註」彙總合併之工項明細 -->
+                <div class="mt-0.5">
                   ${blocksHtml}
                 </div>
 
                 <!-- 5. 底部資訊列與淺色系「📥 下載圖卡」按鈕 -->
-                <div class="mt-2 pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 font-medium min-w-0">
+                <div class="mt-1.5 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#64748b] font-medium min-w-0">
                     <span class="font-mono">回報時間：${escapeHtml(footerTime)}</span>
                     ${photoHtml}
                   </div>
