@@ -20,7 +20,7 @@
 | `report-history.js` | 共用「回報紀錄總表」模組（供 `index.html` 與 `report.html` 共用：呼叫 `action=getApprovedReports`、`mode=recent` 近 30 天極速載入與記憶體快取、選工地／選超過 30 天前日期／載入更早紀錄三情境自動拉取完整歷史、深色客製化工地選單＋放大鏡工地搜尋 Icon、單排「全部／本月／本週」＋右側月曆小 Icon、輕量 HTML/CSS 簽認單排版嚴格依序「樓層 → 項目 → 狀態」與按需 Canvas 補下載 PNG 圖卡，顯示「🟢 已核准」與「🟡 待審核」並嚴格排除「已駁回」） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v31`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v32`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -66,15 +66,14 @@
 3. **狀態畫筆按鈕列（`#brushToolbar`，凍結於頂部、唯讀模式自動隱藏）**
    - 適用全三種視角（工項對照矩陣資料格、單一工項立面樓層列、條狀熱力圖展開後工項膠囊），提供 6 顆單手畫筆按鈕：`🔒 檢視鎖定`（預設選中）、`🟢 已完工`、`🟡 跳戶`、`🔴 缺料/待修`、`⬜ 未施作`、`⬛╱ 不必施作`。
    - **檢視鎖定零誤觸**：選中 `🔒 檢視鎖定`（或唯讀模式）時，單次輕點不改動進度（矩陣模式下僅切換十字座標高亮）；在全工項總覽熱力圖（矩陣格子／條狀熱力圖膠囊）**長按 400ms** 開啟輕量化 `#cellNoteModal` 純備註彈窗（唯讀模式純文字檢視「無備註／備註內容」＋關閉鈕，一般模式可編輯並呼叫背景佇列 `updateCell` 保留原狀態與日期寫回試算表）；單一工項立面（非唯讀）長按仍開啟 `#floorModal`（皆附 `user-select: none`、`window.getSelection()?.removeAllRanges()` 與 `450ms` 放開穿透防護）。
-   - **樂觀更新 ＋ 同格再點還原（`cellPrevStateMap`）＋ 統一斷網持久化背景寫入佇列（`localStorage['site_tracker_offline_queue_v1']`）**：
-     - 畫筆點擊、樓層批次免施作，以及工班待審核「核准／退回（`resolveWorkerReport`）」全部整合進同一個 `localStorage` 持久化 FIFO 佇列；**待審核徽章維持「1 張回報單 = 1 筆」**，而**頂部狀態列改顯示實際待寫入試算表的儲存格總數**（例如核准 1 張 6 樓層回報單＋手動點 2 格顯示 `☁️ 背景寫入中（剩 8 筆）...`，每寫完 1 層／1 格即時遞減；離線顯示 `📴 離線暫存中（剩 X 筆）`，全數清空恢復 `🟢 已連線 Google 試算表`）。
-     - **試算表原始工項字串嚴格對齊（`canonicalSheetTasksMap`）**：每次 `getAll` 強制以試算表原始工項名稱作為唯一基準，改名或排序即時同步更新本地與佇列，呼叫 `updateCell` 一律透過 `resolveCanonicalTaskName()` 容錯解析後傳送精準試算表工項名稱，杜絕差字或全半形空白差異導致寫入失敗。
+   - **0 秒樂觀更新 ＋ 同格再點還原（`cellPrevStateMap`）＋ 單一封包打包交件（`action: 'packagedBatchWrite'`，`localStorage['site_tracker_offline_queue_v1']`）**：
+     - 畫筆點擊（單格／整層批次免施作）與工班待審核「核准展開各格／退回」各自配發唯一 `itemId` 持久化存入 `localStorage`；**待審核徽章維持「1 張回報單 = 1 筆」**，而**頂部狀態列顯示實際待寫入總格數**（`☁️ 背景寫入中（剩 X 筆）...`／離線 `📴 離線暫存中（剩 X 筆）`，全數清空恢復 `🟢 已連線 Google 試算表`）。
+     - **單一封包打包發射（Single Packaged Handoff）**：在 **600ms 防抖窗口**內將所有待寫入的畫筆修改與工班審核合併成單一 JSON 封包，透過單一次 `POST`（`text/plain;charset=utf-8` 避開 CORS）送達雲端 `packagedBatchWrite` 接力寫完；未發射前同格抵銷回基準狀態直接取消，離線時完整保留原 `itemId` 待恢復連線瞬間整包補傳（雲端 `雲端寫入緩衝區` 依 `itemId` 自動去重）。
+     - **試算表原始工項字串嚴格對齊（`canonicalSheetTasksMap`）**：每次 `getAll` 強制以試算表原始工項名稱作為唯一基準，改名或排序即時同步更新本地與佇列，打包寫入一律透過 `resolveCanonicalTaskName()` 容錯解析後傳送精準試算表工項名稱。
      - **瀏覽狀態持久化（`site_tracker_view_state_v1`）**：即時記錄目前案場、視角模式（熱力圖／單一工項）、顯示樣式（矩陣／條狀）、單一工項與捲動高度（`scrollY`），F5 或下拉重整載入雲端完成後自動還原原本畫面與捲動位置。
-     - `updateCell` 維持同格 **600ms 防抖與狀態抵銷**（合併邊界不跨越 `resolveWorkerReport` 以保證因果順序）；600ms 內抵銷回雲端基準狀態直接取消不發請求。
-     - **防順序打架動態併發控制**：佇列中僅有 `updateCell` 時維持 **Max Concurrency = 2**；只要佇列中包含任一 `resolveWorkerReport`，自動切換為 **Concurrency = 1** 嚴格依序送出，確保「先核准、後手動改紅燈」絕不後發先至覆蓋。
      - **超過 6 小時舊暫存防誤覆蓋**：網頁重開偵測到 `site_tracker_offline_queue_v1` 內有超過 6 小時未上傳任務時，暫停自動送出並彈出 `#staleQueueConfirmModal` 詢問「立即補傳／捨棄舊暫存」。
-     - **完整審核失敗回滾防呆**：點擊核准／退回立即樂觀隱藏審核卡片、更新徽章（核准同步更新本地格位），雲端拉取自動過濾仍在佇列中的 `reportId`；若網路重試 3 次（間隔 1.5 秒）仍失敗或後端回傳部分樓層寫入失敗，立即還原該張待審核單（含未寫入樓層）、加回待審核數字、復原對應本地格位，並於紅色橫幅與 `#alertNoticeModal` 明確警告尚有幾筆／層未寫入與原因。
-     - 監聽 `online`/`offline` 自動恢復補傳與切換狀態列、佇列未空時暫停 `syncFromCloud` 覆蓋並監聽 `beforeunload` 攔截誤關。
+     - **部分成功即銷案、審核單自動瘦身與開頁紅色警報**：收到後端 `{ status: 'ok', succeededIds, failedCells, failedReports }` 後立即把已寫入的 `succeededIds` 從 `localStorage` 刪除（成功 99 筆絕不重傳）；若工班回報部分寫入失敗，僅回滾失敗格位並將後端瘦身後的審核單（只剩失敗項目，備註含 `部分寫入失敗`）顯示回待審核清單並跳紅色警報。載入待審核清單時只要偵測到備註含 `部分寫入失敗`，自動為卡片加上醒目紅色邊框與 `🚨 前次寫入失敗（待重審）` 紅色標籤、高亮待審核按鈕，並於開啟看板時主動跳出頂部紅色通知提醒。
+     - 監聽 `online`/`offline` 自動恢復整包補傳與切換狀態列、佇列未空時暫停 `syncFromCloud` 覆蓋並監聽 `beforeunload` 攔截誤關。
 4. **單一工項快選列（`#taskSelectorSection` → `#taskSelectorBar`）**
    - 僅於切換為 `▦ 單一工項立面` 時顯示於凍結頂部列下方。
 
@@ -176,7 +175,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v31'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v32'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './report-history.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -373,7 +372,10 @@
 - **讀取歷史回報紀錄總表（`getApprovedReports`）**：`GET ${gasUrl}?action=getApprovedReports`
   - 支援參數：`mode=recent`（初次開啟近 30 天極速載入並暫存記憶體）、`mode=all`（挑選早於 30 天前日期或點擊「載入更早紀錄」時拉取完整歷史）、`siteName=<工地名>`（工地篩選下拉選擇特定工地時拉取該工地全部歷史）。
   - 由共用模組 `report-history.js` 同時服務主總表（`index.html` 的 `#reportHistoryModal`）與工班回報頁（`report.html` 頂部 `📜 歷史回報紀錄` 分頁）：呈現「🟢 已核准」與「🟡 待審核」並嚴格排除「已駁回／已退回」，**時間軸分組與排序優先以「施作日期（`workDate`）」為主由近到遠**（同施作日再依送出時間由新到舊，無施作日期則退回送出日期）。頂部凍結篩選列第一排採**深色客製化工地選單**（取代原生白色 `<select>`）搭配右側**放大鏡搜尋工地 Icon**與**月曆小 Icon**（選定日期高亮顯示 `MM/DD` 與 `✕` 清除鈕）；第二排為 **`全部`／`本月`／`本週`** 快捷膠囊與右側 **`🔄 重整`** 按鈕。卡片以輕量 HTML/CSS 復刻**下載圖卡同款簽認單排版**（中央格線明細表嚴格依序 `樓層 → 項目 → 狀態`、底部簽認列與按需 `📥 下載圖卡` 按鈕），並套用與工班回報頁「再添一筆」同款之 5 色低飽和柔和循環配色（`DAY_GROUP_THEMES`），**同一工作日圖卡同色、不同工作日循環換色**。
-- **工務審核決議**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`）
+- **單一封包雲端接力寫入 API（`packagedBatchWrite`）**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`）
+  - Body：`{ action: "packagedBatchWrite", packageId, sentAt, items: [{ itemId, kind, reportId, rowNumber, siteName, building, floor, task, status, date, note }], tasksToCreate: [{ siteName, taskName }], reports: [{ itemId, reportId, decision, reporter, workDate, timestamp, allRowNumbers, cellItemIds }] }`
+  - 後端自動維護隱藏分頁 **`雲端寫入緩衝區`** 進行 `itemId` 去重與處理登記，單次流程內寫入所有案場總表；若工班回報部分失敗，自動將已成功列標記 `已核准`、將失敗列瘦身保留為 `待審核` 並於備註寫入 `[部分寫入失敗：已寫入 X 筆，僅剩此 Y 筆未寫入（原因：...）]`，且只要有任何失敗即自動透過 `MailApp.sendEmail` 寄發 Gmail 失敗警報信。
+- **工務審核決議（舊單筆相容 API）**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`）
   - Body：`{ action: "resolveWorkerReport", decision: "approved" | "rejected", rowNumbers: [2, 3, ...] }`
   - **斷線自動重試機制（`postGasJsonWithRetry`）**：核准過程中的 `addTask`、`updateCell` 與 `resolveWorkerReport` 皆設定單次逾時上限 `6 秒`，遇斷線或逾時自動間隔 `1 秒` 重試、最多重試 `2 次`（共最多嘗試 `3 次`）；寫入過程鎖定按鈕並即時更新進度（`寫入中 (i/N)...`／`訊號不穩，重試中 (i/N)...`）。
   - **嚴格「100% 網路成功才結案」防呆**：寫入迴圈中任一格重試 2 次仍因網路錯誤或逾時失敗時，**立刻中止迴圈且絕不呼叫 `resolveWorkerReport` 消單**，保留該筆為待審核狀態並跳出明確提示視窗告知已寫入前 X 格、待訊號穩定再重按核准補齊；若全部網路請求皆成功、僅極少數儲存格回傳 `not_found`，則照常結案避免卡死，並跳出提醒清單列出未找到的樓層／工項供手動確認。

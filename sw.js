@@ -1,4 +1,4 @@
-const CACHE_NAME = 'site-facade-tracker-v31';
+const CACHE_NAME = 'site-facade-tracker-v32';
 const ASSETS = [
   './',
   './index.html',
