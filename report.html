@@ -413,6 +413,7 @@
     let lastSubmittedFileName = '工程進度回報.png';
     let lastSubmittedTitle = '工程施工進度回報單';
     let pendingSubmitDraft = null;
+    let currentSubmissionId = '';
     let isSubmittingReport = false;
     const WORKER_DRAFT_STORAGE_KEY = 'worker_report_draft';
     const WORKER_CUSTOM_ITEMS_KEY = 'worker_custom_sites_tasks_v1';
@@ -1591,6 +1592,7 @@
     function discardPendingDraft() {
       if (isSubmittingReport) return;
       if (!confirm('確定要捨棄這筆尚未送出的暫存回報嗎？捨棄後將無法還原。')) return;
+      currentSubmissionId = '';
       clearPendingReportDraft();
       showToast('🗑️ 已清除本機暫存回報');
     }
@@ -1664,9 +1666,13 @@
         sitesLookup: availableSites
       });
 
+      if (!currentSubmissionId) {
+        currentSubmissionId = generateSubmissionId();
+      }
+
       pendingSubmitDraft = {
         ...draft,
-        submissionId: generateSubmissionId(),
+        submissionId: currentSubmissionId,
         previewCanvas
       };
 
@@ -1705,9 +1711,8 @@
 
     async function submitWorkerReportWithRetry(draftPayload, options = {}) {
       const targetUrl = gasUrl || DEFAULT_GAS_URL;
-      const hasPhoto = Array.isArray(draftPayload.blocks) && draftPayload.blocks.some(b => Boolean(b.imageBase64));
-      const timeoutMs = hasPhoto ? 12000 : 6000; // 純文字 6 秒、含照片 12 秒
-      const maxRetries = 2; // 最多重試 2 次（共嘗試 3 次）
+      const timeoutMs = 20000; // 保留標準 fetch JSON 確認，逾時放寬至 20 秒避免 Apps Script 冷啟動／轉址誤判
+      const maxRetries = 2; // 最多重試 2 次（共嘗試 3 次，全程沿用同一組 submissionId）
       const retryDelayMs = 1500; // 間隔 1.5 秒
       const onRetry = typeof options.onRetry === 'function' ? options.onRetry : null;
 
@@ -1868,6 +1873,7 @@
         `填寫人：${reporter}　｜　施作日期：${workDate}　｜　共送出 ${submittedBlocks.length} 組（${totalRows} 筆明細）`;
 
       pendingSubmitDraft = null;
+      currentSubmissionId = '';
       workerShowingSuccessView = true;
       document.getElementById('previewCardModal').classList.add('hidden');
       document.getElementById('reportFormView').classList.add('hidden');
@@ -1888,15 +1894,17 @@
         localStorage.setItem('worker_report_last_site', preparedBlocks[0].siteName);
       }
 
+      const activeSubId = submissionId || currentSubmissionId || generateSubmissionId();
+      currentSubmissionId = activeSubId;
       const draftPayload = {
-        submissionId: submissionId || generateSubmissionId(),
+        submissionId: activeSubId,
         reporter,
         workDate: workDateMD,
         blocks: preparedBlocks,
         savedAt: new Date().toISOString()
       };
 
-      // 1. 送出前先鎖定按鈕防連點，並寫入 localStorage 本機草稿保險箱
+      // 1. 送出前立即鎖定按鈕防連點，並寫入 localStorage 本機草稿保險箱
       isSubmittingReport = true;
       const btnConfirm = document.getElementById('btnConfirmSubmit');
       const btnBack = document.getElementById('btnBackToEdit');
@@ -1904,7 +1912,7 @@
       btnConfirm.disabled = true;
       btnBack.disabled = true;
       btnConfirm.classList.add('opacity-75');
-      btnLabel.textContent = '傳送中...';
+      btnLabel.textContent = '⏳ 資料傳送中，請勿關閉視窗...';
 
       persistSubmittedCustomSitesAndTasks(preparedBlocks);
       savePendingReportDraft(draftPayload);
@@ -1912,7 +1920,7 @@
       try {
         const json = await submitWorkerReportWithRetry(draftPayload, {
           onRetry: (attempt, maxRetries) => {
-            btnLabel.textContent = `訊號不穩，自動重試中 (${attempt}/${maxRetries})...`;
+            btnLabel.textContent = `⏳ 連線較慢，自動重試中 (${attempt}/${maxRetries})，請勿關閉視窗...`;
           }
         });
         isSubmittingReport = false;
@@ -1950,6 +1958,12 @@
         gasUrl = DEFAULT_GAS_URL;
       }
 
+      if (!draftPayload.submissionId) {
+        draftPayload.submissionId = currentSubmissionId || generateSubmissionId();
+        savePendingReportDraft(draftPayload);
+      }
+      currentSubmissionId = draftPayload.submissionId;
+
       isSubmittingReport = true;
       const btnResend = document.getElementById('btnResendDraft');
       const btnDiscard = document.getElementById('btnDiscardDraft');
@@ -1957,12 +1971,12 @@
       btnResend.disabled = true;
       btnDiscard.disabled = true;
       btnResend.classList.add('opacity-75');
-      btnLabel.textContent = '傳送中...';
+      btnLabel.textContent = '⏳ 資料傳送中，請勿關閉視窗...';
 
       try {
         const json = await submitWorkerReportWithRetry(draftPayload, {
           onRetry: (attempt, maxRetries) => {
-            btnLabel.textContent = `訊號不穩，自動重試中 (${attempt}/${maxRetries})...`;
+            btnLabel.textContent = `⏳ 連線較慢，自動重試中 (${attempt}/${maxRetries})，請勿關閉視窗...`;
           }
         });
         isSubmittingReport = false;
@@ -2010,6 +2024,8 @@
     }
 
     function resetForNextReport() {
+      currentSubmissionId = '';
+      pendingSubmitDraft = null;
       const lastSite = localStorage.getItem('worker_report_last_site') || '';
       blocks = [createEmptyBlock(lastSite)];
       renderBlocks();

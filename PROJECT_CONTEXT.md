@@ -20,7 +20,7 @@
 | `report-history.js` | 共用「回報紀錄總表」模組（供 `index.html` 與 `report.html` 共用：呼叫 `action=getApprovedReports`、`mode=recent` 近 30 天極速載入與記憶體快取、選工地／選超過 30 天前日期／載入更早紀錄三情境自動拉取完整歷史、深色客製化工地選單＋放大鏡工地搜尋＋月曆小 Icon、全部／本月／本週＋重整鈕、純白底正式紀錄單排版含 5px 狀態色條與淺薄荷綠案場橫幅、依「棟別＋樓層＋施工狀態」自動彙總合併工項、按需補下載一致版面 PNG 圖卡，顯示已核准與待審核並嚴格排除已駁回） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v34`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v35`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -175,7 +175,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v34'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v35'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './report-history.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
@@ -365,8 +365,8 @@
 ### 5.7 工班回報待審核區 API（模式 C：`report.html` ⇄ `工班回報待審核` ⇄ `index.html`）
 - **工班送出回報**：`POST ${gasUrl}`（`Content-Type: text/plain;charset=utf-8`）
   - Body：`{ action: "submitWorkerReport", submissionId, reporter, workDate, blocks: [{ siteName, building, floors, floorSummary, tasks, status, note, imageBase64, mimeType }] }`
-  - 後端自動建立 `工班回報待審核` 工作表（11 欄：`時間戳記、審核狀態、填寫人、施作日期、案場、棟別、樓層、工項、回報狀態、備註、照片雲端連結`），有附照片時每區塊僅備份一次至「工地進度照片備份」並共用連結；若傳入 `submissionId` 則以 `CacheService` 10 分鐘防重機制避免斷線重試重複寫入。
-  - 前端採兩段式流程與斷線保險箱：**先點擊「👁️ 預覽彙整圖卡」**（產生唯一 `submissionId` 並繪製高解析白底黑字圖卡）；點擊「✅ 確認無誤並送出」瞬間禁用按鈕防連點並寫入 `localStorage['worker_report_draft']`；請求逾時純文字 `6 秒`／含照片 `12 秒`，遇斷線或逾時自動間隔 `1.5 秒` 重試最多 `2 次`（按鈕顯示 `訊號不穩，自動重試中 (1/2)...`）；若重試仍失敗則保留本機草稿並於頁面頂部顯示醒目 `📤 尚有 1 筆未送出的暫存回報（走到有訊號處點此重送）` 橫幅，直到確認送出成功才清除草稿並隱藏橫幅。
+  - 後端自動建立 `工班回報待審核` 工作表（11 欄：`時間戳記、審核狀態、填寫人、施作日期、案場、棟別、樓層、工項、回報狀態、備註、照片雲端連結`），有附照片時每區塊僅備份一次至「工地進度照片備份」並共用連結；若傳入 `submissionId` 則以 `CacheService.getScriptCache()` **6 小時（`21600` 秒）防重複寫入機制**避免冷啟動／逾時重送產生雙筆重複紀錄（重複時直接回傳 `{ status: 'ok', deduplicated: true }`）。
+  - 前端採兩段式流程與高可靠度送出確認（保留標準 `fetch` 讀取 JSON 回傳、不使用 `no-cors`）：**先點擊「👁️ 預覽彙整圖卡」**（產生唯一 `submissionId` 並繪製高解析白底黑字圖卡，重開預覽或逾時重試皆沿用同一組 `currentSubmissionId`）；點擊「✅ 確認無誤並送出」瞬間鎖定按鈕、文字切為 `⏳ 資料傳送中，請勿關閉視窗...` 並寫入 `localStorage['worker_report_draft']`；單次請求逾時放寬至 **`20000ms`（20 秒）**避免 Apps Script 冷啟動與轉址誤判，遇斷線或逾時自動間隔 `1.5 秒` 重試最多 `2 次`；確認成功後清除草稿並同步清空 `currentSubmissionId`（重置表單時亦清空，確保下一筆新回報不會被誤擋）；若重試仍失敗則保留本機草稿並於頁面頂部顯示醒目 `📤 尚有 1 筆未送出的暫存回報（走到有訊號處點此重送）` 橫幅。
 - **讀取待審核清單**：`GET ${gasUrl}?action=getPendingReports`
   - 回傳所有 `審核狀態 === "待審核"` 的列及其 1-based `rowNumber`；工務端依相同 `(時間戳記 + 填寫人)` 分組並透過 `report-card.js` 即時渲染成待審核預覽圖卡（附「📷 檢視現場照片」連結），支援「✏️ 編輯（儲存後即時重繪圖卡）」、「✅ 核准並寫入總表」與「❌ 退回／略過」。
 - **讀取歷史回報紀錄總表（`getApprovedReports`）**：`GET ${gasUrl}?action=getApprovedReports`
