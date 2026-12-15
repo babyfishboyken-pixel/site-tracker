@@ -125,6 +125,51 @@
       box-shadow: 0 20px 38px rgba(0, 0, 0, 0.65), 0 0 0 2px rgba(56, 189, 248, 0.85);
       will-change: transform;
     }
+    /* 熱力表工項標題列長按水平拖移排序動畫（比照工項管理特效） */
+    .matrix-col-header {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      will-change: transform;
+    }
+    .matrix-col-header.drag-sibling-anim {
+      transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    .matrix-col-drag-placeholder {
+      border: 2px dashed #38bdf8;
+      background-color: rgba(56, 189, 248, 0.14);
+      border-radius: 0.375rem;
+      transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+      box-sizing: border-box;
+      pointer-events: none;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .matrix-col-drag-placeholder::before {
+      content: '';
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      left: 50%;
+      width: 0;
+      border-left: 2px dashed #7dd3fc;
+      transform: translateX(-50%);
+      opacity: 0.85;
+    }
+    .matrix-col-drag-floating {
+      position: fixed;
+      z-index: 95;
+      pointer-events: none;
+      border: 2px solid #38bdf8 !important;
+      border-radius: 0.5rem;
+      background-color: #0c2744 !important;
+      box-shadow: 0 18px 34px rgba(0, 0, 0, 0.72), 0 0 0 2px rgba(56, 189, 248, 0.85);
+      will-change: transform;
+    }
+    .matrix-col-drag-floating .vertical-task-text {
+      color: #e0f2fe !important;
+      text-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
+    }
     .cell-exempt {
       background-color: #09090b !important;
       background-image: linear-gradient(
@@ -1175,8 +1220,12 @@
     let pendingViewStateRestore = null;
     let viewStateScrollTimer = null;
     let overviewTaskFilterDraft = null; // { siteName, selectedSet }
-    let activeMatrixCrosshair = null; // { siteName, bldg, floor, task }
-    const matrixScrollLeftMap = new Map(); // `${siteName}|${bldg}` -> scrollLeft
+    let activeMatrixCrosshair = null; // { siteName, bldg, floor, task } (floor 為 null 表示整欄高亮)
+    const matrixScrollLeftMap = new Map(); // siteName -> 跨棟別統一水平捲動位置 scrollLeft
+    let activeMatrixScroller = null;
+    let activeMatrixScrollRaf = null;
+    let activeMatrixScrollClearTimer = null;
+    let matrixColDragState = null;
     let stickyHeaderResizeObserver = null;
     let stickyBldgResizeObserver = null;
 
@@ -2759,6 +2808,23 @@
       }
     }
 
+    function setAllMatrixScrollLeft(siteName, targetLeft) {
+      const grid = document.getElementById('facadeGrid');
+      if (!grid) return;
+      const scrollers = Array.from(grid.querySelectorAll('.matrix-h-scroll'));
+      const safeLeft = Math.max(0, Number(targetLeft) || 0);
+      matrixScrollLeftMap.set(siteName, safeLeft);
+      activeMatrixScroller = null;
+      for (let i = 0; i < scrollers.length; i++) {
+        const sc = scrollers[i];
+        const maxLeft = Math.max(0, sc.scrollWidth - sc.clientWidth);
+        const clamped = Math.min(safeLeft, maxLeft);
+        if (Math.abs(sc.scrollLeft - clamped) > 0.5) {
+          sc.scrollLeft = clamped;
+        }
+      }
+    }
+
     function bindMatrixCardsEnhancements(siteName) {
       if (stickyBldgResizeObserver) {
         try { stickyBldgResizeObserver.disconnect(); } catch (_) {}
@@ -2769,8 +2835,18 @@
         });
       }
 
+      if (activeMatrixScrollRaf) {
+        cancelAnimationFrame(activeMatrixScrollRaf);
+        activeMatrixScrollRaf = null;
+      }
+      if (activeMatrixScrollClearTimer) {
+        clearTimeout(activeMatrixScrollClearTimer);
+        activeMatrixScrollClearTimer = null;
+      }
+      activeMatrixScroller = null;
+
+      const allScrollers = [];
       document.querySelectorAll('.matrix-bldg-card').forEach(card => {
-        const bldgName = card.dataset.bldgName || '';
         const bldgBar = card.querySelector('.matrix-bldg-sticky');
         if (bldgBar && stickyBldgResizeObserver) {
           stickyBldgResizeObserver.observe(bldgBar);
@@ -2778,35 +2854,445 @@
 
         const headScroll = card.querySelector('.matrix-head-scroll');
         const bodyScroll = card.querySelector('.matrix-body-scroll');
-        if (!headScroll || !bodyScroll) return;
-
-        const scrollKey = `${siteName}|${bldgName}`;
-        const savedLeft = matrixScrollLeftMap.get(scrollKey) || 0;
-        if (savedLeft > 0) {
-          headScroll.scrollLeft = savedLeft;
-          bodyScroll.scrollLeft = savedLeft;
-        }
-
-        let isSyncingScroll = false;
-        bodyScroll.addEventListener('scroll', () => {
-          if (isSyncingScroll) return;
-          isSyncingScroll = true;
-          headScroll.scrollLeft = bodyScroll.scrollLeft;
-          matrixScrollLeftMap.set(scrollKey, bodyScroll.scrollLeft);
-          isSyncingScroll = false;
-        }, { passive: true });
-
-        headScroll.addEventListener('scroll', () => {
-          if (isSyncingScroll) return;
-          isSyncingScroll = true;
-          bodyScroll.scrollLeft = headScroll.scrollLeft;
-          matrixScrollLeftMap.set(scrollKey, headScroll.scrollLeft);
-          isSyncingScroll = false;
-        }, { passive: true });
+        if (headScroll) allScrollers.push(headScroll);
+        if (bodyScroll) allScrollers.push(bodyScroll);
       });
 
+      // 初始／重繪／切換篩選後，讓同一案場所有棟別熱力表對齊相同的水平捲動位置
+      const savedLeft = matrixScrollLeftMap.get(siteName) || 0;
+      if (savedLeft > 0) {
+        allScrollers.forEach(sc => {
+          const maxLeft = Math.max(0, sc.scrollWidth - sc.clientWidth);
+          sc.scrollLeft = Math.min(savedLeft, maxLeft);
+        });
+      }
+
+      // 跨棟別即時同步 scrollLeft，透過 activeMatrixScroller + rAF 來源鎖定防止反向抖動與慣性卡頓
+      const claimScroller = sc => {
+        if (activeMatrixScrollClearTimer) {
+          clearTimeout(activeMatrixScrollClearTimer);
+          activeMatrixScrollClearTimer = null;
+        }
+        activeMatrixScroller = sc;
+      };
+
+      const handleMatrixHorizontalScroll = sourceEl => {
+        // 若正處於標題列未啟動長按狀態但發生水平滑動，立即取消 400ms 長按計時避免誤觸拖移
+        if (matrixColDragState && !matrixColDragState.active) {
+          if (matrixColDragState.holdTimer) clearTimeout(matrixColDragState.holdTimer);
+          matrixColDragState.cancelledByMove = true;
+          matrixColDragState = null;
+        }
+
+        if (activeMatrixScroller && activeMatrixScroller !== sourceEl) return;
+        activeMatrixScroller = sourceEl;
+
+        const left = sourceEl.scrollLeft;
+        matrixScrollLeftMap.set(siteName, left);
+
+        for (let i = 0; i < allScrollers.length; i++) {
+          const other = allScrollers[i];
+          if (other !== sourceEl && Math.abs(other.scrollLeft - left) > 0.5) {
+            other.scrollLeft = left;
+          }
+        }
+
+        if (activeMatrixScrollRaf) cancelAnimationFrame(activeMatrixScrollRaf);
+        activeMatrixScrollRaf = requestAnimationFrame(() => {
+          activeMatrixScrollRaf = null;
+          if (activeMatrixScrollClearTimer) clearTimeout(activeMatrixScrollClearTimer);
+          activeMatrixScrollClearTimer = setTimeout(() => {
+            if (activeMatrixScroller === sourceEl) {
+              activeMatrixScroller = null;
+            }
+            activeMatrixScrollClearTimer = null;
+          }, 60);
+        });
+      };
+
+      allScrollers.forEach(sc => {
+        sc.addEventListener('pointerdown', () => claimScroller(sc), { passive: true });
+        sc.addEventListener('touchstart', () => claimScroller(sc), { passive: true });
+        sc.addEventListener('wheel', () => claimScroller(sc), { passive: true });
+        sc.addEventListener('scroll', () => handleMatrixHorizontalScroll(sc), { passive: true });
+      });
+
+      setupMatrixHeaderDragSort();
       updateStickyMatrixOffsets();
       applyMatrixCrosshairHighlight();
+    }
+
+    /**
+     * 將部分篩選後重新排序的可見工項合併回完整工項清單，
+     * 確保未顯示的隱藏工項嚴格維持原本相對位置、絕不遺失或被打亂。
+     */
+    function mergeReorderedVisibleTasks(allTasks, reorderedVisibleTasks) {
+      const visibleSet = new Set(reorderedVisibleTasks);
+      let vCursor = 0;
+      const merged = allTasks.map(t => {
+        if (visibleSet.has(t)) {
+          return reorderedVisibleTasks[vCursor++];
+        }
+        return t;
+      });
+      // 防呆：若有任何剩餘項目補在尾端
+      while (vCursor < reorderedVisibleTasks.length) {
+        const extra = reorderedVisibleTasks[vCursor++];
+        if (!merged.includes(extra)) merged.push(extra);
+      }
+      return merged;
+    }
+
+    function cleanupMatrixColDragImmediately() {
+      if (!matrixColDragState) return;
+      const st = matrixColDragState;
+      matrixColDragState = null;
+      if (st.holdTimer) clearTimeout(st.holdTimer);
+      if (st.autoScrollRaf) cancelAnimationFrame(st.autoScrollRaf);
+      if (st.floatingEl && st.floatingEl.parentNode) st.floatingEl.parentNode.removeChild(st.floatingEl);
+      if (st.placeholderEl && st.placeholderEl.parentNode) st.placeholderEl.parentNode.removeChild(st.placeholderEl);
+      if (st.headerEl) st.headerEl.style.display = '';
+      if (st.allHeaders) {
+        st.allHeaders.forEach(el => {
+          el.classList.remove('drag-sibling-anim');
+          el.style.transform = '';
+        });
+      }
+      if (st.lockedScrollers) {
+        st.lockedScrollers.forEach(sc => {
+          sc.style.touchAction = '';
+        });
+      }
+    }
+
+    function setupMatrixHeaderDragSort() {
+      const grid = document.getElementById('facadeGrid');
+      if (!grid || grid.dataset.matrixHeaderDragBound === '1') return;
+      grid.dataset.matrixHeaderDragBound = '1';
+
+      grid.addEventListener('contextmenu', e => {
+        if (e.target.closest('.matrix-col-header')) e.preventDefault();
+      });
+      grid.addEventListener('dragstart', e => {
+        if (e.target.closest('.matrix-col-header')) e.preventDefault();
+      });
+
+      grid.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const headerEl = e.target.closest('.matrix-col-header');
+        if (!headerEl) return;
+
+        const cardEl = headerEl.closest('.matrix-bldg-card');
+        const headScroll = headerEl.closest('.matrix-head-scroll');
+        if (!cardEl || !headScroll) return;
+
+        const site = sites[activeSiteIdx];
+        if (!site) return;
+
+        const allHeaders = Array.from(headScroll.querySelectorAll('.matrix-col-header'));
+        const originIdx = allHeaders.indexOf(headerEl);
+        if (originIdx < 0) return;
+
+        cleanupMatrixColDragImmediately();
+
+        const bldgName = cardEl.dataset.bldgName || '';
+        const taskName = headerEl.dataset.matrixColTask || '';
+
+        const state = {
+          pointerId: e.pointerId,
+          siteName: site.name,
+          bldgName,
+          taskName,
+          cardEl,
+          headScroll,
+          headerEl,
+          originIdx,
+          targetIdx: originIdx,
+          startX: e.clientX,
+          startY: e.clientY,
+          currentX: e.clientX,
+          active: false,
+          landing: false,
+          cancelledByMove: false,
+          holdTimer: null,
+          autoScrollRaf: null,
+          floatingEl: null,
+          placeholderEl: null,
+          allHeaders: [],
+          lockedScrollers: [],
+          colWidth: 36,
+          colStep: 36,
+          originViewportLeft: 0,
+          initialContentCenters: []
+        };
+        matrixColDragState = state;
+
+        // 唯讀模式或僅剩 1 項工項不啟用拖移，但仍保留輕點亮整欄功能
+        if (!isReadonlyMode && allHeaders.length > 1) {
+          state.holdTimer = setTimeout(() => {
+            if (matrixColDragState !== state || state.active || state.cancelledByMove) return;
+            activateMatrixColDrag(state);
+          }, 400);
+        }
+      });
+
+      window.addEventListener('pointermove', e => {
+        if (!matrixColDragState || e.pointerId !== matrixColDragState.pointerId) return;
+        const st = matrixColDragState;
+        if (st.landing) return;
+
+        if (!st.active) {
+          const movedDist = Math.hypot(e.clientX - st.startX, e.clientY - st.startY);
+          if (movedDist > 8) {
+            // 400ms 內移動超過 8px 視為左右／上下滑動熱力表，取消長按拖移
+            if (st.holdTimer) clearTimeout(st.holdTimer);
+            st.cancelledByMove = true;
+            matrixColDragState = null;
+          }
+          return;
+        }
+
+        e.preventDefault();
+        st.currentX = e.clientX;
+        updateActiveMatrixColDragLayout();
+      }, { passive: false });
+
+      window.addEventListener('touchmove', e => {
+        if (matrixColDragState && matrixColDragState.active && !matrixColDragState.landing) {
+          e.preventDefault();
+        }
+      }, { passive: false });
+
+      const handleMatrixColPointerEnd = e => {
+        if (!matrixColDragState || e.pointerId !== matrixColDragState.pointerId) return;
+        const st = matrixColDragState;
+        if (st.landing) return;
+
+        if (!st.active) {
+          if (st.holdTimer) clearTimeout(st.holdTimer);
+          const wasCleanTap = !st.cancelledByMove && e.type === 'pointerup';
+          const { bldgName, taskName } = st;
+          matrixColDragState = null;
+          // 400ms 內輕點放開且無滑動 → 維持輕點亮整欄座標功能
+          if (wasCleanTap && taskName) {
+            toggleMatrixCrosshair(bldgName, null, taskName);
+          }
+          return;
+        }
+
+        finishMatrixColDrag(st);
+      };
+
+      window.addEventListener('pointerup', handleMatrixColPointerEnd);
+      window.addEventListener('pointercancel', handleMatrixColPointerEnd);
+    }
+
+    function activateMatrixColDrag(st) {
+      const headScroll = st.headScroll;
+      if (!headScroll) return;
+
+      st.active = true;
+      st.holdTimer = null;
+      clearBrowserTextSelection();
+      if (navigator.vibrate) {
+        try { navigator.vibrate(30); } catch (_) {}
+      }
+
+      const allHeaders = Array.from(headScroll.querySelectorAll('.matrix-col-header'));
+      const scrollRect = headScroll.getBoundingClientRect();
+      const headerRect = st.headerEl.getBoundingClientRect();
+
+      st.allHeaders = allHeaders;
+      st.colWidth = headerRect.width;
+      st.originViewportLeft = headerRect.left;
+      st.colStep = allHeaders.length >= 2
+        ? Math.max(headerRect.width, allHeaders[1].getBoundingClientRect().left - allHeaders[0].getBoundingClientRect().left)
+        : headerRect.width;
+      st.initialContentCenters = allHeaders.map(el => {
+        const r = el.getBoundingClientRect();
+        return (r.left - scrollRect.left + headScroll.scrollLeft) + r.width / 2;
+      });
+
+      // 建立垂直虛線排入佔位框，維持欄位寬度不塌陷
+      const placeholderEl = document.createElement('div');
+      placeholderEl.className = 'matrix-col-drag-placeholder';
+      placeholderEl.style.width = `${headerRect.width}px`;
+      placeholderEl.style.minWidth = `${headerRect.width}px`;
+      placeholderEl.style.height = `${headerRect.height}px`;
+      placeholderEl.style.transform = 'translate3d(0, 0, 0)';
+      st.headerEl.parentNode.insertBefore(placeholderEl, st.headerEl);
+      st.headerEl.style.display = 'none';
+      st.placeholderEl = placeholderEl;
+
+      // 其餘工項標題加上平滑左右讓位動畫
+      allHeaders.forEach((el, idx) => {
+        if (idx !== st.originIdx) {
+          el.classList.add('drag-sibling-anim');
+          el.style.transform = 'translate3d(0, 0, 0)';
+        }
+      });
+
+      // 建立懸浮跟隨工項標題卡片
+      const floatingEl = st.headerEl.cloneNode(true);
+      floatingEl.style.display = '';
+      floatingEl.classList.add('matrix-col-drag-floating');
+      floatingEl.style.left = `${headerRect.left}px`;
+      floatingEl.style.top = `${headerRect.top}px`;
+      floatingEl.style.width = `${headerRect.width}px`;
+      floatingEl.style.height = `${headerRect.height}px`;
+      floatingEl.style.margin = '0';
+      floatingEl.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      floatingEl.style.transition = 'transform 120ms cubic-bezier(0.2, 0, 0, 1), box-shadow 120ms ease';
+      document.body.appendChild(floatingEl);
+      st.floatingEl = floatingEl;
+
+      // 暫時鎖定熱力表容器水平觸控捲動，改由邊緣自動水平捲動接管
+      const scrollers = Array.from(document.querySelectorAll('#facadeGrid .matrix-h-scroll'));
+      st.lockedScrollers = scrollers;
+      scrollers.forEach(sc => { sc.style.touchAction = 'none'; });
+      try { st.headerEl.setPointerCapture?.(st.pointerId); } catch (_) {}
+
+      requestAnimationFrame(() => {
+        if (matrixColDragState !== st || st.landing) return;
+        const dx = st.currentX - st.startX;
+        floatingEl.style.transform = `translate3d(${dx}px, -4px, 0) scale(1.06)`;
+        setTimeout(() => {
+          if (matrixColDragState === st && !st.landing && st.floatingEl) {
+            st.floatingEl.style.transition = 'none';
+          }
+        }, 125);
+      });
+
+      startMatrixColAutoScrollLoop(st);
+    }
+
+    function updateActiveMatrixColDragLayout() {
+      const st = matrixColDragState;
+      if (!st || !st.active || st.landing || !st.floatingEl || !st.headScroll) return;
+
+      const deltaX = st.currentX - st.startX;
+      st.floatingEl.style.transform = `translate3d(${deltaX}px, -4px, 0) scale(1.06)`;
+
+      // 計算懸浮標題中心在標題列內容座標系的位置
+      const scrollRect = st.headScroll.getBoundingClientRect();
+      const floatingCenterViewport = st.originViewportLeft + deltaX + st.colWidth / 2;
+      const dragCenterInRow = floatingCenterViewport - scrollRect.left + st.headScroll.scrollLeft;
+
+      let nextTargetIdx = st.originIdx;
+      const centers = st.initialContentCenters;
+      if (dragCenterInRow <= centers[0]) {
+        nextTargetIdx = 0;
+      } else if (dragCenterInRow >= centers[centers.length - 1]) {
+        nextTargetIdx = centers.length - 1;
+      } else {
+        for (let i = 0; i < centers.length; i++) {
+          if (dragCenterInRow < centers[i]) {
+            nextTargetIdx = i > st.originIdx ? i - 1 : i;
+            break;
+          }
+          nextTargetIdx = i;
+        }
+      }
+      nextTargetIdx = Math.max(0, Math.min(centers.length - 1, nextTargetIdx));
+
+      if (nextTargetIdx !== st.targetIdx) {
+        st.targetIdx = nextTargetIdx;
+
+        // 垂直虛線放置框平滑移動至目標插入欄位
+        const placeholderShift = (st.targetIdx - st.originIdx) * st.colStep;
+        st.placeholderEl.style.transform = `translate3d(${placeholderShift}px, 0, 0)`;
+
+        // 其餘工項標題套用 200ms cubic-bezier(0.2, 0, 0, 1) 自動左右推開讓位
+        st.allHeaders.forEach((el, idx) => {
+          if (idx === st.originIdx) return;
+          let shift = 0;
+          if (st.targetIdx > st.originIdx && idx > st.originIdx && idx <= st.targetIdx) {
+            shift = -st.colStep;
+          } else if (st.targetIdx < st.originIdx && idx >= st.targetIdx && idx < st.originIdx) {
+            shift = st.colStep;
+          }
+          el.style.transform = `translate3d(${shift}px, 0, 0)`;
+        });
+      }
+    }
+
+    function startMatrixColAutoScrollLoop(st) {
+      const headScroll = st.headScroll;
+      if (!headScroll) return;
+
+      const step = () => {
+        if (matrixColDragState !== st || !st.active || st.landing) return;
+        const rect = headScroll.getBoundingClientRect();
+        const stickyFloorW = 56;
+        const leftEdgeTrigger = rect.left + stickyFloorW + 44;
+        const rightEdgeTrigger = rect.right - 44;
+        const maxScrollLeft = Math.max(0, headScroll.scrollWidth - headScroll.clientWidth);
+        let scrollDelta = 0;
+
+        if (st.currentX < leftEdgeTrigger && headScroll.scrollLeft > 0) {
+          const ratio = Math.min(1, (leftEdgeTrigger - st.currentX) / 48);
+          scrollDelta = -Math.max(2, Math.round(ratio * 10));
+        } else if (st.currentX > rightEdgeTrigger && headScroll.scrollLeft < maxScrollLeft) {
+          const ratio = Math.min(1, (st.currentX - rightEdgeTrigger) / 48);
+          scrollDelta = Math.max(2, Math.round(ratio * 10));
+        }
+
+        if (scrollDelta !== 0) {
+          const nextLeft = Math.max(0, Math.min(maxScrollLeft, headScroll.scrollLeft + scrollDelta));
+          setAllMatrixScrollLeft(st.siteName, nextLeft);
+          updateActiveMatrixColDragLayout();
+        }
+        st.autoScrollRaf = requestAnimationFrame(step);
+      };
+      st.autoScrollRaf = requestAnimationFrame(step);
+    }
+
+    function finishMatrixColDrag(st) {
+      st.landing = true;
+      if (st.autoScrollRaf) {
+        cancelAnimationFrame(st.autoScrollRaf);
+        st.autoScrollRaf = null;
+      }
+
+      const placeholderRect = st.placeholderEl ? st.placeholderEl.getBoundingClientRect() : null;
+      const landingDeltaX = placeholderRect ? (placeholderRect.left - st.originViewportLeft) : (st.currentX - st.startX);
+
+      if (st.floatingEl) {
+        st.floatingEl.style.transition = 'transform 180ms cubic-bezier(0.2, 0, 0, 1), box-shadow 180ms ease';
+        st.floatingEl.style.transform = `translate3d(${landingDeltaX}px, 0, 0) scale(1)`;
+        st.floatingEl.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.35)';
+      }
+
+      const { originIdx, targetIdx, siteName } = st;
+      setTimeout(() => {
+        cleanupMatrixColDragImmediately();
+
+        if (targetIdx === originIdx || originIdx < 0 || targetIdx < 0) return;
+
+        const site = sites[activeSiteIdx];
+        if (!site || site.name !== siteName) return;
+
+        const displayedTasks = getOverviewDisplayedTasks(site);
+        if (originIdx >= displayedTasks.length || targetIdx >= displayedTasks.length) return;
+
+        const reorderedVisible = [...displayedTasks];
+        const [movedTask] = reorderedVisible.splice(originIdx, 1);
+        reorderedVisible.splice(targetIdx, 0, movedTask);
+
+        // 合併回完整工項順序：若處於部分篩選狀態，嚴格保留隱藏工項之原始相對位置
+        const mergedFullTasks = mergeReorderedVisibleTasks(site.tasks, reorderedVisible);
+        site.tasks = mergedFullTasks;
+
+        // 若有套用顯示工項篩選，同步更新持久化順序紀錄
+        if (overviewVisibleTasksMap.has(site.name)) {
+          const visSet = overviewVisibleTasksMap.get(site.name);
+          savePersistedVisibleTasksForSite(site.name, mergedFullTasks.filter(t => visSet.has(t)), mergedFullTasks);
+        }
+
+        saveLocal();
+        renderAll();
+        queueSyncTaskOrderToCloud(site.name, mergedFullTasks);
+      }, 185);
     }
 
     function applyMatrixCrosshairHighlight() {
@@ -2993,6 +3479,7 @@
     }
 
     function renderFacade() {
+      cleanupMatrixColDragImmediately();
       const site = sites[activeSiteIdx];
       const grid = document.getElementById('facadeGrid');
       if (!site || !grid) return;
@@ -3012,8 +3499,9 @@
         if (viewMode === 'overview' && overviewSubMode === 'matrix') {
           const headerCells = overviewTasks.map(t => `
             <div data-matrix-col-task="${escapeHtml(t)}"
-              class="flex-1 basis-[36px] min-w-[36px] shrink-0 border-r border-slate-800 last:border-r-0 bg-slate-900 px-1 py-2 flex items-end justify-center transition-colors">
-              <div class="vertical-task-text mx-auto text-[11px] font-bold text-slate-200 max-h-[130px] whitespace-nowrap">${escapeHtml(t)}</div>
+              title="${isReadonlyMode ? escapeHtml(t) : `${escapeHtml(t)}（輕點亮整欄・長按拖移排序）`}"
+              class="matrix-col-header flex-1 basis-[36px] min-w-[36px] shrink-0 border-r border-slate-800 last:border-r-0 bg-slate-900 hover:bg-slate-800/80 px-1 py-2 flex items-end justify-center cursor-pointer transition-colors">
+              <div class="vertical-task-text mx-auto text-[11px] font-bold text-slate-200 max-h-[130px] whitespace-nowrap pointer-events-none">${escapeHtml(t)}</div>
             </div>
           `).join('');
 

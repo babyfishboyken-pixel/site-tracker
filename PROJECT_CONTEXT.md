@@ -20,7 +20,7 @@
 | `report-history.js` | 共用「回報紀錄總表」模組（供 `index.html` 與 `report.html` 共用：呼叫 `action=getApprovedReports`、`mode=recent` 近 30 天極速載入與記憶體快取、選工地／選超過 30 天前日期／載入更早紀錄三情境自動拉取完整歷史、深色客製化工地選單＋放大鏡工地搜尋＋月曆小 Icon、全部／本月／本週＋重整鈕、純白底正式紀錄單排版含 5px 狀態色條與淺薄荷綠案場橫幅、依「棟別＋樓層＋施工狀態」自動彙總合併工項、按需補下載一致版面 PNG 圖卡，顯示已核准與待審核並嚴格排除已駁回） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v35`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v36`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
@@ -59,7 +59,7 @@
    - 網頁載入預設視角為 **`🎯 全工項總覽熱力圖`**（排左側第一位，`viewMode = 'overview'`，`#modeOverviewBtn`），且優先進入 **`📐 工項對照矩陣`**（`overviewSubMode = 'matrix'`）；右側第二位為 **`▦ 單一工項立面`**（`viewMode = 'single'`，`#modeSingleBtn`）。
    - 工具列右側於「切換條狀熱力圖／矩陣」與「🛠️ 工項管理」正中間提供 **`☑️ 顯示工項`** 按鈕（`#btnFilterOverviewTasks`），開啟 `#overviewTaskFilterModal` 勾選本機顯示工項（附全選／全不選／確認套用），並依案場獨立持久化存入 `localStorage['site_tracker_visible_tasks_<siteName>']`（含當時已知工項集合 `known`，重新整理或切換案場自動還原；若試算表新增工項預設自動顯示、已刪除舊工項自動忽略，完全不影響試算表原始資料）。
    - `🎯 全工項總覽熱力圖` 支援兩種子模式，由視角列右側 `#btnToggleMatrixMode` 一鍵切換，且均**移除各樓層的 `X/X 項` 計數文字**：
-     - **二維工項對照矩陣（`overviewSubMode = 'matrix'`，預設）**：單欄滿版寬度，採**三層聯動垂直凍結表頭**（透過 `ResizeObserver` 動態計算 `--sticky-header-h` 與 `--sticky-bldg-h`，搭配外層 `overflow-x: clip` 與雙層橫向同步捲動容器 `.matrix-head-scroll` ⇄ `.matrix-body-scroll`）：主操作列 → 各棟橫標（下滑至下一棟自動頂替切換） → 直排中文工項表頭列緊密貼合；左側樓層欄（`R`～`1F`）與左上角 `樓層` 格採 `position: sticky; left: 0` 不透明深色凍結（長按樓層名稱開啟 `#batchExemptModal` 批次免施作）。有備註之色塊右上角顯示高對比藍色角落小標記（`.note-corner-mark`）。在檢視鎖定／唯讀模式下輕點任一資料格觸發**十字座標微光高亮**（二次點擊還原）；**長按 400ms** 任一資料格（含檢視鎖定與 `?readonly=1` 唯讀模式）一律開啟輕量化「儲存格備註」彈窗（`#cellNoteModal`），僅呈現座標標題與備註檢視／編輯；切換畫筆後則支援單點蓋章／同格再點還原。
+     - **二維工項對照矩陣（`overviewSubMode = 'matrix'`，預設）**：單欄滿版寬度，採**三層聯動垂直凍結表頭**（透過 `ResizeObserver` 動態計算 `--sticky-header-h` 與 `--sticky-bldg-h`，搭配外層 `overflow-x: clip` 與雙層橫向同步捲動容器 `.matrix-head-scroll` ⇄ `.matrix-body-scroll`）：主操作列 → 各棟橫標（下滑至下一棟自動頂替切換） → 直排中文工項表頭列緊密貼合；左側樓層欄（`R`～`1F`）與左上角 `樓層` 格採 `position: sticky; left: 0` 不透明深色凍結（長按樓層名稱開啟 `#batchExemptModal` 批次免施作）。**多棟水平滑動即時連動**：同一案場底下所有棟別之 `.matrix-h-scroll` 共用 `matrixScrollLeftMap.get(siteName)` 與 `activeMatrixScroller`＋`rAF` 來源鎖定機制，任一棟左右滑動（含慣性與滾輪）即無抖動同步帶動其餘各棟，重繪或篩選後維持一致水平對位。**表頭長按拖移排序（`setupMatrixHeaderDragSort`）**：直排工項標題格支援 400ms 長按（微震回饋、`>8px` 位移取消防誤觸；400ms 內輕點亮整欄座標）啟動懸浮放大陰影卡片與垂直虛線排入框（`.matrix-col-drag-placeholder`）、其餘欄位 `200ms` 平滑讓位與左右邊緣自動水平捲動，放開後透過 `mergeReorderedVisibleTasks()` 在部分篩選狀態下嚴格保留隱藏工項原相對位置，同步重繪全棟並呼叫 `queueSyncTaskOrderToCloud`（`action: 'reorderTasks'`）寫回試算表。有備註之色塊右上角顯示高對比藍色角落小標記（`.note-corner-mark`）。在檢視鎖定／唯讀模式下輕點任一資料格觸發**十字座標微光高亮**（二次點擊還原）；**長按 400ms** 任一資料格（含檢視鎖定與 `?readonly=1` 唯讀模式）一律開啟輕量化「儲存格備註」彈窗（`#cellNoteModal`），僅呈現座標標題與備註檢視／編輯；切換畫筆後則支援單點蓋章／同格再點還原。
      - **條狀熱力圖（`overviewSubMode = 'bars'`）**：依目前顯示工項篩選呈現各樓層微型色塊列；點擊任一樓層即在卡片內部展開具名狀態膠囊（綠底附日期／黃底／紅底／黑底斜線免施作／灰底；有備註者附藍色小點標記），膠囊同步套用狀態畫筆單點蓋章／還原，以及 400ms 長按開啟輕量化「儲存格備註」彈窗（`#cellNoteModal`），再次點擊樓層列即收合。
 2. **唯讀分享模式（`?site=案場名稱&readonly=1`）**
    - 載入時解析 `URLSearchParams`：若帶 `site` 則自動切換至該案場；若帶 `readonly=1` 則頂部顯示 `🔒 唯讀檢視模式` 徽章，並隱藏所有編輯與管理按鈕（`🏗️ 案場管理`、`🔔 待審核回報`、`📷 上傳進度截圖`、`☁️ 雲端同步`、`⚙️`、`#brushToolbar` 狀態畫筆按鈕列、`🛠️ 工項管理`）且停用所有點擊與長按編輯，僅保留純檢視與 `🔄 同步` 功能；訪客裝置若無本機 `facade_gas_url` 則以唯讀記憶體預設網址即時拉取進度（不覆蓋 `localStorage`）。
@@ -175,7 +175,7 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v35'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v36'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
 - **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './report-history.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
