@@ -26,7 +26,8 @@
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `icon-attendance.svg` | 出工薪資頁 512×512 向量圖示（深藍綠漸層底色 `#0f172a → #064e3b` 搭配出勤日曆勾選圖示） |
-| `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
+| `gas/程式碼.gs`、`gas/imageai.gs` | 本機後端 Google Apps Script 完整基準檔（Single Source of Truth，已列入 `.gitignore` 僅供本機同步管理，絕不推上公開 GitHub） |
+| `.gitignore` | 排除 `gas/`、`*.gs` 後端檔案與系統暫存檔，避免金鑰或私人資料推送至公開 GitHub 倉庫 |
 
 ---
 
@@ -211,7 +212,12 @@
 
 > [!IMPORTANT]
 > **再次重申：未經我確認，不得修改既有的 Apps Script API 網址與試算表欄位索引順序。**
-> 後端 Google Apps Script 程式碼部署於雲端試算表端（不在此資料夾內），前端所有讀寫皆嚴格依循下方協定。
+>
+> **後端協作規範（Single Source of Truth）**：
+> - `gas/程式碼.gs` 與 `gas/imageai.gs` 是本專案後端的唯一基準來源（Single Source of Truth），已納入 `.gitignore` 排除於 Git 之外，避免寫死的試算表 ID、Email 或金鑰外洩至公開 GitHub。
+> - 往後任何需要修改後端的任務，必須直接修改 `gas/` 底下對應的完整 `.gs` 檔案，不再只輸出零碎的局部增量片段讓使用者手動對行號貼上。
+> - 每次修改完成後，回覆中必須明確列出有異動與未變動的 `.gs` 檔名（例如：「本次已更新 `gas/imageai.gs`，`gas/程式碼.gs` 未變動」），方便使用者直接全選複製貼回雲端 Apps Script 並建立新版本部署。
+> - 嚴禁隨意更動、刪除或遺漏既有未要求修改的函式；前端所有讀寫亦須嚴格依循下方協定。
 
 ### 5.1 連線與初始化規則
 - 網址由使用者於 `#cloudModal` 輸入並存於 `localStorage['facade_gas_url']`（前端僅驗證 `val.startsWith('https://script.google.com/')`）；另於 `report.html` 依使用者確認內建 `DEFAULT_GAS_URL` 作為無自訂值時的預設連線網址，使工班開頁即自動連線免手動設定。

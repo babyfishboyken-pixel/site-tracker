@@ -1,4 +1,5 @@
-# Google Apps Script 後端暫存參考檔（避免推送至公開 GitHub 倉庫）
+# Google Apps Script 後端本機同步與暫存參考檔（避免推送至公開 GitHub 倉庫）
+gas/
 *.gs
 gas_reference/
 gas_*.txt
