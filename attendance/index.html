@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="出工薪資" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="../icon-attendance.svg" />
+  <link rel="apple-touch-icon" href="../icon-attendance.svg" />
+  <title>工班出工與月底薪資結算</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body {
+      background-color: #0b1120;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .tap-btn { transition: transform 0.1s ease, opacity 0.15s ease; }
+    .tap-btn:active { transform: scale(0.97); }
+    .matrix-sticky-col {
+      position: sticky;
+      left: 0;
+      z-index: 15;
+      background-color: #0f172a;
+    }
+    .matrix-sticky-corner {
+      position: sticky;
+      left: 0;
+      z-index: 20;
+      background-color: #0f172a;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col pb-20">
+
+  <!-- 頂部凍結導覽列 -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 py-2.5">
+    <div class="max-w-6xl mx-auto space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
+            <span class="text-lg">💰</span>
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-sm sm:text-base font-extrabold tracking-wide text-white truncate">工班出工與薪資結算</h1>
+            <div class="flex items-center gap-1.5 text-[11px] text-slate-400">
+              <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+              <span id="syncText" class="truncate">連線中...</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="openRosterModal()"
+            class="tap-btn px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-xs font-bold text-emerald-200 flex items-center gap-1">
+            <span>👥</span><span>名冊</span>
+          </button>
+          <button type="button" onclick="exportMonthCsv()"
+            class="tap-btn px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/50 text-xs font-bold text-sky-200 hidden sm:flex items-center gap-1">
+            <span>📊</span><span>匯出 CSV</span>
+          </button>
+          <button type="button" onclick="loadMonthAttendance(true)" title="重新同步"
+            class="tap-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200">
+            🔄
+          </button>
+          <button type="button" onclick="openApiConfigModal()" title="連線設定"
+            class="tap-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200">
+            ⚙️
+          </button>
+        </div>
+      </div>
+
+      <!-- 月份切換列 + 手機版匯出按鈕 -->
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="shiftMonth(-1)"
+            class="tap-btn px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200">◀</button>
+          <input type="month" id="monthPickerInput" onchange="onMonthPickerChanged(this.value)"
+            class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 focus:border-emerald-400 focus:outline-none text-xs sm:text-sm font-extrabold text-white" />
+          <button type="button" onclick="shiftMonth(1)"
+            class="tap-btn px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200">▶</button>
+        </div>
+
+        <button type="button" onclick="exportMonthCsv()"
+          class="sm:hidden tap-btn px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/50 text-[11px] font-bold text-sky-200 flex items-center gap-1">
+          <span>📊</span><span>CSV</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-6xl w-full mx-auto px-3 py-4 space-y-5">
+
+    <!-- 本月總覽統計列 -->
+    <section id="monthSummaryStrip" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3">
+        <div class="text-[11px] text-slate-400 font-semibold">全班基本工數</div>
+        <div id="sumBaseUnits" class="text-lg sm:text-xl font-black text-emerald-300 mt-0.5 font-mono">0 工</div>
+      </div>
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3">
+        <div class="text-[11px] text-slate-400 font-semibold">🔥 加班總天數</div>
+        <div id="sumOvertimeDays" class="text-lg sm:text-xl font-black text-violet-300 mt-0.5 font-mono">0 天</div>
+      </div>
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 p-3">
+        <div class="text-[11px] text-slate-400 font-semibold">⬜ 休息總天數</div>
+        <div id="sumOffDays" class="text-lg sm:text-xl font-black text-slate-300 mt-0.5 font-mono">0 天</div>
+      </div>
+      <div class="rounded-2xl bg-slate-900 border border-emerald-500/35 p-3">
+        <div class="text-[11px] text-emerald-300/90 font-semibold">預估應發總薪資</div>
+        <div id="sumTotalPay" class="text-lg sm:text-xl font-black text-white mt-0.5 font-mono">$0</div>
+      </div>
+    </section>
+
+    <!-- 區塊一：月曆出勤矩陣（1~31 號色塊・點任一格補登/修改） -->
+    <section class="rounded-2xl bg-slate-900 border border-slate-800 shadow-lg overflow-hidden">
+      <div class="px-3.5 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-extrabold text-white flex items-center gap-1.5">
+            <span>📅</span><span>月曆出勤矩陣</span>
+          </h2>
+          <p class="text-[11px] text-slate-400 mt-0.5">點擊任一格子可直接補登或修改狀態（🔥加班・🟢全天・🟡半天・⬜休息）</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+          <span class="px-2 py-0.5 rounded bg-violet-500/20 border border-violet-400/50 text-violet-200">🔥 加班(1工+記天)</span>
+          <span class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200">🟢 全天(1)</span>
+          <span class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200">🟡 半天(0.5)</span>
+          <span class="px-2 py-0.5 rounded bg-slate-700/70 border border-slate-500 text-slate-300">⬜ 休息(0)</span>
+        </div>
+      </div>
+
+      <div id="matrixTableWrap" class="overflow-x-auto bg-slate-950/75">
+        <!-- 動態渲染月曆矩陣 -->
+      </div>
+    </section>
+
+    <!-- 區塊二：月底個人薪資結算卡片 -->
+    <section class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div>
+          <h2 class="text-sm sm:text-base font-extrabold text-white flex items-center gap-1.5">
+            <span>💵</span><span>月底個人薪資結算</span>
+          </h2>
+          <p class="text-[11px] text-slate-400 mt-0.5">
+            基本工數＝全天(1)＋加班(1)＋半天(0.5)；加班天數獨立統計，可直接手動填入日薪、加班費與扣款
+          </p>
+        </div>
+      </div>
+
+      <div id="payrollCardsContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+        <!-- 動態渲染每位師傅月底結算卡片 -->
+      </div>
+    </section>
+  </main>
+
+  <!-- 單格出勤補登／修改 Modal -->
+  <div id="editCellModal" onclick="if (event.target === this) closeEditCellModal()"
+    class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 id="editCellTitle" class="text-base font-extrabold text-white">修改出勤狀態</h3>
+          <p id="editCellSub" class="text-xs text-slate-400 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="closeEditCellModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" data-att-st="overtime" onclick="selectModalCellStatus('overtime')"
+          class="att-modal-st tap-btn py-3 px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5">
+          <span>🔥</span><span>加班 (1工+記天)</span>
+        </button>
+        <button type="button" data-att-st="full" onclick="selectModalCellStatus('full')"
+          class="att-modal-st tap-btn py-3 px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5">
+          <span>🟢</span><span>全天 (1.0 工)</span>
+        </button>
+        <button type="button" data-att-st="half" onclick="selectModalCellStatus('half')"
+          class="att-modal-st tap-btn py-3 px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5">
+          <span>🟡</span><span>半天 (0.5 工)</span>
+        </button>
+        <button type="button" data-att-st="off" onclick="selectModalCellStatus('off')"
+          class="att-modal-st tap-btn py-3 px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5">
+          <span>⬜</span><span>休息 (0 工)</span>
+        </button>
+      </div>
+
+      <div>
+        <label for="editCellNoteInput" class="block text-xs font-bold text-slate-300 mb-1">備註（選填，如：加班 2hr、雨休）</label>
+        <input type="text" id="editCellNoteInput" placeholder="輸入備註..."
+          class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-400 focus:outline-none text-sm text-white" />
+      </div>
+
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button type="button" onclick="saveEditCell('clear')"
+          class="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-red-500/20 border border-slate-700 hover:border-red-500/50 text-xs font-bold text-red-300">
+          🗑️ 清除當日
+        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeEditCellModal()"
+            class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">取消</button>
+          <button type="button" id="btnSaveEditCell" onclick="saveEditCell('save')"
+            class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-extrabold text-white shadow">
+            💾 儲存更新
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 師傅名冊管理 Modal -->
+  <div id="rosterModal" onclick="if (event.target === this) closeRosterModal()"
+    class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-emerald-500/40 w-full max-w-xl rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div>
+          <h3 class="text-base font-extrabold text-white">👥 師傅名冊與日薪管理</h3>
+          <p class="text-[11px] text-slate-400 mt-0.5">啟用中的師傅會自動出現在工班回報頁（僅同步姓名，日薪嚴格不外洩）</p>
+        </div>
+        <button type="button" onclick="closeRosterModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center">✕</button>
+      </div>
+
+      <div id="rosterRowsContainer" class="flex-1 overflow-y-auto p-4 space-y-2.5">
+        <!-- 動態渲染名冊編輯列 -->
+      </div>
+
+      <div class="px-4 py-3 border-t border-slate-800 bg-slate-950/80 flex items-center justify-between gap-2 shrink-0">
+        <button type="button" onclick="addRosterDraftRow()"
+          class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-dashed border-emerald-500/50 text-xs font-bold text-emerald-300">
+          ＋ 新增師傅
+        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeRosterModal()"
+            class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">取消</button>
+          <button type="button" id="btnSaveRoster" onclick="saveRosterToCloud()"
+            class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-extrabold text-white shadow">
+            💾 儲存名冊
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 連線設定 Modal -->
+  <div id="apiConfigModal" onclick="if (event.target === this) closeApiConfigModal()"
+    class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-2xl p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">⚙️ 雲端試算表連線設定</h3>
+        <button type="button" onclick="closeApiConfigModal()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <p class="text-xs text-slate-400">與工地看板及回報頁共用同一組 Google Apps Script 部署網址（/exec）。</p>
+      <input type="url" id="apiUrlInput" placeholder="https://script.google.com/macros/s/.../exec"
+        class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-400 focus:outline-none text-xs text-white" />
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closeApiConfigModal()" class="px-4 py-2 rounded-xl bg-slate-800 text-xs text-slate-300">取消</button>
+        <button type="button" onclick="saveApiUrl()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">儲存並同步</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 提示 Toast -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden bg-slate-800 border border-slate-600 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-2xl whitespace-nowrap max-w-[92vw] truncate"></div>
+
+  <script>
+    const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbwDW-ZZNNl2BjDWyZn6wk-basrW1D1lafZLmrVNIP9TgDvCE-A0z_-rXHqaNGeutiaCMQ/exec';
+    const ADJUSTMENTS_STORAGE_KEY = 'attendance_adjustments_v1';
+
+    let gasUrl = localStorage.getItem('facade_gas_url') || DEFAULT_GAS_URL;
+    let currentMonth = getCurrentMonthStr(); // YYYY-MM
+    let rosterList = [];   // [{ name, dailyWage, active, note }]
+    let monthRecords = []; // [{ dateIso, workerName, status, units, siteName, reporter, note, updatedAt }]
+    let rosterDraft = [];
+    let editCellContext = null; // { workerName, dateIso, status, note }
+    let toastTimer = null;
+
+    function getCurrentMonthStr() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function updateSyncStatus(state, text) {
+      const dot = document.getElementById('syncDot');
+      const txt = document.getElementById('syncText');
+      if (txt) txt.textContent = text;
+      if (!dot) return;
+      if (state === 'connected') dot.className = 'w-2 h-2 rounded-full bg-[#00FF00] shrink-0';
+      else if (state === 'syncing') dot.className = 'w-2 h-2 rounded-full bg-sky-400 animate-pulse shrink-0';
+      else if (state === 'error') dot.className = 'w-2 h-2 rounded-full bg-red-500 shrink-0';
+      else dot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+    }
+
+    function loadAdjustmentsMap() {
+      try {
+        const raw = localStorage.getItem(ADJUSTMENTS_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function getWorkerAdjustment(monthStr, workerName) {
+      const map = loadAdjustmentsMap();
+      const key = `${monthStr}|${workerName}`;
+      const rec = map[key] || {};
+      return {
+        overtimePay: Number(rec.overtimePay || 0) || 0,
+        deduction: Number(rec.deduction || 0) || 0,
+        note: String(rec.note || '')
+      };
+    }
+
+    function setWorkerAdjustment(monthStr, workerName, patch) {
+      const map = loadAdjustmentsMap();
+      const key = `${monthStr}|${workerName}`;
+      const prev = map[key] || { overtimePay: 0, deduction: 0, note: '' };
+      map[key] = { ...prev, ...patch };
+      try {
+        localStorage.setItem(ADJUSTMENTS_STORAGE_KEY, JSON.stringify(map));
+      } catch (_) {}
+      renderSummaryAndPayroll(false);
+    }
+
+    function getDaysInMonth(monthStr) {
+      const [y, m] = monthStr.split('-').map(Number);
+      if (!y || !m) return 30;
+      return new Date(y, m, 0).getDate();
+    }
+
+    function normalizeAttendanceStatus(raw) {
+      const s = String(raw ?? '').trim().toLowerCase();
+      if (s === 'overtime' || s.includes('加班')) return 'overtime';
+      if (s === 'half' || s.includes('半')) return 'half';
+      if (s === 'off' || s.includes('休') || s.includes('請假')) return 'off';
+      return 'full';
+    }
+
+    function statusToUnits(status) {
+      if (status === 'off') return 0;
+      if (status === 'half') return 0.5;
+      return 1; // full 與 overtime 皆計 1.0 基本工數（加班另計天數）
+    }
+
+    function shiftMonth(delta) {
+      const [y, m] = currentMonth.split('-').map(Number);
+      const d = new Date(y, (m - 1) + delta, 1);
+      currentMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      document.getElementById('monthPickerInput').value = currentMonth;
+      loadMonthAttendance(false);
+    }
+
+    function onMonthPickerChanged(val) {
+      if (!/^\d{4}-\d{2}$/.test(val)) return;
+      currentMonth = val;
+      loadMonthAttendance(false);
+    }
+
+    async function loadMonthAttendance(showSuccessToast = false) {
+      const targetUrl = gasUrl || DEFAULT_GAS_URL;
+      updateSyncStatus('syncing', `正在讀取 ${currentMonth} 出工紀錄...`);
+
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 18000);
+        const res = await fetch(`${targetUrl}?action=getAttendanceMonth&month=${encodeURIComponent(currentMonth)}`, {
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        if (!json || json.status !== 'ok') {
+          throw new Error(json?.message || '讀取失敗（請確認 Apps Script 已部署出工 API）');
+        }
+
+        rosterList = Array.isArray(json.roster) ? json.roster.map(w => ({
+          name: String(w.name || '').trim(),
+          dailyWage: Number(w.dailyWage || 0) || 0,
+          active: w.active !== false,
+          note: String(w.note || '').trim()
+        })).filter(w => w.name) : [];
+
+        monthRecords = Array.isArray(json.records) ? json.records.map(r => {
+          const st = normalizeAttendanceStatus(r.status);
+          return {
+            dateIso: String(r.dateIso || '').trim(),
+            workerName: String(r.workerName || '').trim(),
+            status: st,
+            units: r.units !== undefined && r.units !== '' ? Number(r.units) : statusToUnits(st),
+            siteName: String(r.siteName || '').trim(),
+            reporter: String(r.reporter || '').trim(),
+            note: String(r.note || '').trim(),
+            updatedAt: String(r.updatedAt || '').trim()
+          };
+        }).filter(r => r.dateIso && r.workerName) : [];
+
+        renderAll();
+        const now = new Date();
+        const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        updateSyncStatus('connected', `🟢 已同步（${hm}）`);
+        if (showSuccessToast) showToast(`✅ 已更新 ${currentMonth} 出工資料`);
+      } catch (err) {
+        console.error('loadMonthAttendance error:', err);
+        updateSyncStatus('error', `⚠️ ${err?.name === 'AbortError' ? '連線逾時' : (err?.message || '讀取失敗')}`);
+        showToast(`⚠️ ${err?.message || '讀取失敗，請確認網路與 Apps Script 部署'}`);
+        renderAll();
+      }
+    }
+
+    function getDisplayWorkers() {
+      const map = new Map();
+      rosterList.forEach(w => {
+        if (!w.name) return;
+        map.set(w.name, { ...w });
+      });
+      monthRecords.forEach(r => {
+        if (r.workerName && !map.has(r.workerName)) {
+          map.set(r.workerName, { name: r.workerName, dailyWage: 0, active: true, note: '本月臨時出工' });
+        }
+      });
+      // 若停用師傅在本月完全無出工紀錄，則不在本月矩陣與結算中顯示
+      const activeOrRecorded = [];
+      map.forEach(w => {
+        const hasRecord = monthRecords.some(r => r.workerName === w.name);
+        if (w.active || hasRecord) {
+          activeOrRecorded.push(w);
+        }
+      });
+      return activeOrRecorded;
+    }
+
+    function getRecordMap() {
+      const map = new Map(); // `${workerName}|${dateIso}` -> record
+      monthRecords.forEach(r => {
+        map.set(`${r.workerName}|${r.dateIso}`, r);
+      });
+      return map;
+    }
+
+    function computeWorkerMonthlyStats(worker, recMap, daysCount) {
+      let fullDays = 0;
+      let overtimeDays = 0;
+      let halfDays = 0;
+      let offDays = 0;
+      let baseUnits = 0;
+      const overtimeDetails = [];
+
+      for (let d = 1; d <= daysCount; d++) {
+        const dateIso = `${currentMonth}-${String(d).padStart(2, '0')}`;
+        const rec = recMap.get(`${worker.name}|${dateIso}`);
+        if (!rec) continue;
+        if (rec.status === 'overtime') {
+          overtimeDays++;
+          baseUnits += 1;
+          overtimeDetails.push({
+            dateIso,
+            label: `${Number(currentMonth.split('-')[1])}/${d}${rec.note ? `(${rec.note})` : ''}`,
+            note: rec.note || ''
+          });
+        } else if (rec.status === 'half') {
+          halfDays++;
+          baseUnits += 0.5;
+        } else if (rec.status === 'off') {
+          offDays++;
+        } else {
+          fullDays++;
+          baseUnits += 1;
+        }
+      }
+
+      const adj = getWorkerAdjustment(currentMonth, worker.name);
+      const dailyWage = Number(worker.dailyWage || 0) || 0;
+      const basePay = Math.round(baseUnits * dailyWage);
+      const totalPay = basePay + adj.overtimePay - adj.deduction;
+
+      return {
+        worker,
+        fullDays,
+        overtimeDays,
+        halfDays,
+        offDays,
+        baseUnits,
+        dailyWage,
+        basePay,
+        overtimePay: adj.overtimePay,
+        deduction: adj.deduction,
+        adjNote: adj.note,
+        totalPay,
+        overtimeDetails
+      };
+    }
+
+    function renderAll() {
+      renderMatrix();
+      renderSummaryAndPayroll(true);
+    }
+
+    function renderMatrix() {
+      const wrap = document.getElementById('matrixTableWrap');
+      if (!wrap) return;
+
+      const workers = getDisplayWorkers();
+      if (workers.length === 0) {
+        wrap.innerHTML = `
+          <div class="p-8 text-center space-y-2">
+            <div class="text-2xl">👷</div>
+            <div class="text-sm font-bold text-slate-200">尚無師傅名單或本月出工紀錄</div>
+            <div class="text-xs text-slate-400">請點擊右上角「👥 名冊」建立師傅姓名與日薪，或由工班回報頁送出點名。</div>
+          </div>
+        `;
+        return;
+      }
+
+      const daysCount = getDaysInMonth(currentMonth);
+      const [yNum, mNum] = currentMonth.split('-').map(Number);
+      const recMap = getRecordMap();
+
+      const dayHeaders = [];
+      for (let d = 1; d <= daysCount; d++) {
+        const dt = new Date(yNum, mNum - 1, d);
+        const wd = dt.getDay();
+        const isWeekend = wd === 0 || wd === 6;
+        dayHeaders.push(`
+          <th class="px-1 py-2 text-center min-w-[34px] border-r border-slate-800/80 ${isWeekend ? 'bg-slate-900/95 text-amber-300/90' : 'text-slate-300'} font-mono text-[11px] font-bold">
+            ${d}
+          </th>
+        `);
+      }
+
+      const bodyRows = workers.map(w => {
+        const stats = computeWorkerMonthlyStats(w, recMap, daysCount);
+        const dayCells = [];
+        for (let d = 1; d <= daysCount; d++) {
+          const dateIso = `${currentMonth}-${String(d).padStart(2, '0')}`;
+          const rec = recMap.get(`${w.name}|${dateIso}`);
+          let cellHtml = '<span class="text-slate-600 text-[11px]">·</span>';
+          let cellBg = 'hover:bg-slate-800/80';
+          let tip = `${w.name} ${dateIso}：未紀錄（點擊補登）`;
+
+          if (rec) {
+            if (rec.status === 'overtime') {
+              cellHtml = '<span class="text-xs">🔥</span>';
+              cellBg = 'bg-violet-500/25 hover:bg-violet-500/40 border-violet-400/30';
+              tip = `${w.name} ${dateIso}：加班${rec.note ? `（${rec.note}）` : ''}`;
+            } else if (rec.status === 'half') {
+              cellHtml = '<span class="text-xs">🟡</span>';
+              cellBg = 'bg-amber-500/20 hover:bg-amber-500/35';
+              tip = `${w.name} ${dateIso}：半天${rec.note ? `（${rec.note}）` : ''}`;
+            } else if (rec.status === 'off') {
+              cellHtml = '<span class="text-xs">⬜</span>';
+              cellBg = 'bg-slate-800/75 hover:bg-slate-700/80';
+              tip = `${w.name} ${dateIso}：休息${rec.note ? `（${rec.note}）` : ''}`;
+            } else {
+              cellHtml = '<span class="text-xs">🟢</span>';
+              cellBg = 'bg-emerald-500/20 hover:bg-emerald-500/35';
+              tip = `${w.name} ${dateIso}：全天${rec.note ? `（${rec.note}）` : ''}`;
+            }
+          }
+
+          const safeName = escapeHtml(w.name).replace(/'/g, '&#39;');
+          dayCells.push(`
+            <td class="p-0.5 border-r border-slate-800/60 text-center">
+              <button type="button" title="${escapeHtml(tip)}"
+                onclick="openEditCellModal('${safeName}', '${dateIso}')"
+                class="w-7 h-7 mx-auto rounded-md flex items-center justify-center transition ${cellBg}">
+                ${cellHtml}
+              </button>
+            </td>
+          `);
+        }
+
+        return `
+          <tr class="border-b border-slate-800/70 last:border-b-0 hover:bg-slate-900/50">
+            <td class="matrix-sticky-col px-3 py-2 border-r border-slate-700 text-xs sm:text-sm font-extrabold text-white whitespace-nowrap">
+              ${escapeHtml(w.name)}
+            </td>
+            ${dayCells.join('')}
+            <td class="px-2.5 py-2 text-right font-mono text-xs font-extrabold whitespace-nowrap text-emerald-300 bg-slate-900/80">
+              ${stats.baseUnits} 工${stats.overtimeDays > 0 ? ` <span class="text-violet-300">(🔥${stats.overtimeDays})</span>` : ''}
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      wrap.innerHTML = `
+        <table class="w-full border-collapse text-left">
+          <thead>
+            <tr class="bg-slate-900 border-b border-slate-700">
+              <th class="matrix-sticky-corner px-3 py-2 border-r border-slate-700 text-xs font-extrabold text-slate-200 whitespace-nowrap min-w-[84px]">師傅</th>
+              ${dayHeaders.join('')}
+              <th class="px-2.5 py-2 text-right text-xs font-extrabold text-emerald-300 whitespace-nowrap bg-slate-900">合計工數</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${bodyRows}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function renderSummaryAndPayroll(rebuildCards = true) {
+      const workers = getDisplayWorkers();
+      const daysCount = getDaysInMonth(currentMonth);
+      const recMap = getRecordMap();
+
+      let sumUnits = 0;
+      let sumOvertime = 0;
+      let sumOff = 0;
+      let sumPay = 0;
+
+      const allStats = workers.map(w => {
+        const st = computeWorkerMonthlyStats(w, recMap, daysCount);
+        sumUnits += st.baseUnits;
+        sumOvertime += st.overtimeDays;
+        sumOff += st.offDays;
+        sumPay += st.totalPay;
+        return st;
+      });
+
+      document.getElementById('sumBaseUnits').textContent = `${sumUnits} 工`;
+      document.getElementById('sumOvertimeDays').textContent = `${sumOvertime} 天`;
+      document.getElementById('sumOffDays').textContent = `${sumOff} 天`;
+      document.getElementById('sumTotalPay').textContent = `$${sumPay.toLocaleString()}`;
+
+      if (!rebuildCards) {
+        // 僅即時更新每張卡片的應發總計與基本薪資，避免打斷使用者輸入焦點
+        allStats.forEach((st, idx) => {
+          const baseEl = document.getElementById(`payrollBasePay_${idx}`);
+          const totEl = document.getElementById(`payrollTotalPay_${idx}`);
+          if (baseEl) baseEl.textContent = `$${st.basePay.toLocaleString()}`;
+          if (totEl) totEl.textContent = `$${st.totalPay.toLocaleString()}`;
+        });
+        return;
+      }
+
+      const container = document.getElementById('payrollCardsContainer');
+      if (!container) return;
+
+      if (allStats.length === 0) {
+        container.innerHTML = '';
+        return;
+      }
+
+      container.innerHTML = allStats.map((st, idx) => {
+        const w = st.worker;
+        const safeNameAttr = escapeHtml(w.name).replace(/'/g, '&#39;');
+        const otDatesHtml = st.overtimeDetails.length > 0 ? `
+          <div class="px-2.5 py-1.5 rounded-xl bg-violet-500/10 border border-violet-400/40 text-[11px] text-violet-200 leading-relaxed">
+            <span class="font-extrabold text-violet-300">🔥 加班明細（共 ${st.overtimeDays} 天）：</span>
+            ${escapeHtml(st.overtimeDetails.map(d => d.label).join('、'))}
+          </div>
+        ` : '';
+
+        return `
+          <article class="rounded-2xl bg-slate-900 border border-slate-800 p-4 shadow-lg space-y-3">
+            <!-- 頂部：師傅姓名 + 應發總計 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+              <div class="flex items-center gap-2">
+                <span class="text-base font-black text-white">👷 ${escapeHtml(w.name)}</span>
+                <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 text-[11px] font-bold text-emerald-300 font-mono">
+                  基本 ${st.baseUnits} 工
+                </span>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] text-slate-400">應發總計</div>
+                <div id="payrollTotalPay_${idx}" class="text-lg font-black text-emerald-300 font-mono">$${st.totalPay.toLocaleString()}</div>
+              </div>
+            </div>
+
+            <!-- 出勤天數分項徽章 -->
+            <div class="grid grid-cols-4 gap-1.5 text-center text-[11px] font-bold">
+              <div class="rounded-lg bg-emerald-500/15 border border-emerald-400/35 py-1.5 px-1 text-emerald-200">
+                <div>🟢 全天</div>
+                <div class="font-mono text-xs font-black mt-0.5">${st.fullDays} 天</div>
+              </div>
+              <div class="rounded-lg bg-violet-500/15 border border-violet-400/40 py-1.5 px-1 text-violet-200">
+                <div>🔥 加班</div>
+                <div class="font-mono text-xs font-black mt-0.5">${st.overtimeDays} 天</div>
+              </div>
+              <div class="rounded-lg bg-amber-500/15 border border-amber-400/35 py-1.5 px-1 text-amber-200">
+                <div>🟡 半天</div>
+                <div class="font-mono text-xs font-black mt-0.5">${st.halfDays} 天</div>
+              </div>
+              <div class="rounded-lg bg-slate-800 border border-slate-700 py-1.5 px-1 text-slate-300">
+                <div>⬜ 休息</div>
+                <div class="font-mono text-xs font-black mt-0.5">${st.offDays} 天</div>
+              </div>
+            </div>
+
+            ${otDatesHtml}
+
+            <!-- 手動填寫區：日薪、加班費/津貼、借支/扣款 -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">日薪 ($) <span class="text-slate-500">基本 <span id="payrollBasePay_${idx}">$${st.basePay.toLocaleString()}</span></span></label>
+                <input type="number" min="0" step="100" value="${st.dailyWage || ''}" placeholder="手動輸入日薪"
+                  onchange="updateInlineDailyWage('${safeNameAttr}', this.value)"
+                  oninput="previewInlineDailyWage('${safeNameAttr}', this.value)"
+                  class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 focus:border-emerald-400 focus:outline-none text-xs font-mono font-bold text-white" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-violet-300 mb-1">＋ 加班費／津貼 ($)</label>
+                <input type="number" min="0" step="100" value="${st.overtimePay || ''}" placeholder="0"
+                  oninput="setWorkerAdjustment('${currentMonth}', '${safeNameAttr}', { overtimePay: Number(this.value) || 0 })"
+                  class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 focus:border-violet-400 focus:outline-none text-xs font-mono font-bold text-violet-200" />
+              </div>
+              <div>
+                <label class="block text-[11px] text-amber-300 mb-1">－ 借支／扣款 ($)</label>
+                <input type="number" min="0" step="100" value="${st.deduction || ''}" placeholder="0"
+                  oninput="setWorkerAdjustment('${currentMonth}', '${safeNameAttr}', { deduction: Number(this.value) || 0 })"
+                  class="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 focus:border-amber-400 focus:outline-none text-xs font-mono font-bold text-amber-200" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/90">
+              <input type="text" value="${escapeHtml(st.adjNote)}" placeholder="結算備註（選填）"
+                oninput="setWorkerAdjustment('${currentMonth}', '${safeNameAttr}', { note: this.value })"
+                class="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 focus:border-slate-600 focus:outline-none text-[11px] text-slate-200 placeholder-slate-500" />
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="exportPayrollCard('${safeNameAttr}', 'share')"
+                  class="tap-btn px-2.5 py-1.5 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-[11px] font-extrabold text-white flex items-center gap-1">
+                  <span>📤</span><span>LINE對帳</span>
+                </button>
+                <button type="button" onclick="exportPayrollCard('${safeNameAttr}', 'download')"
+                  class="tap-btn px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[11px] font-extrabold text-slate-200 flex items-center gap-1">
+                  <span>📥</span><span>圖卡</span>
+                </button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function previewInlineDailyWage(workerName, val) {
+      const wage = Math.max(0, Number(val) || 0);
+      const found = rosterList.find(w => w.name === workerName);
+      if (found) {
+        found.dailyWage = wage;
+      } else {
+        rosterList.push({ name: workerName, dailyWage: wage, active: true, note: '' });
+      }
+      renderSummaryAndPayroll(false);
+    }
+
+    async function updateInlineDailyWage(workerName, val) {
+      previewInlineDailyWage(workerName, val);
+      try {
+        await postRosterToCloud(rosterList, true);
+      } catch (_) {}
+    }
+
+    // ==========================================
+    // 單格補登／修改 Modal
+    // ==========================================
+    function openEditCellModal(workerName, dateIso) {
+      const recMap = getRecordMap();
+      const existing = recMap.get(`${workerName}|${dateIso}`);
+      editCellContext = {
+        workerName,
+        dateIso,
+        status: existing ? existing.status : 'full',
+        note: existing ? existing.note : ''
+      };
+      document.getElementById('editCellTitle').textContent = `👷 ${workerName}`;
+      document.getElementById('editCellSub').textContent = `日期：${dateIso}`;
+      document.getElementById('editCellNoteInput').value = editCellContext.note;
+      selectModalCellStatus(editCellContext.status);
+      document.getElementById('editCellModal').classList.remove('hidden');
+    }
+
+    function closeEditCellModal() {
+      document.getElementById('editCellModal').classList.add('hidden');
+      editCellContext = null;
+    }
+
+    function selectModalCellStatus(status) {
+      if (!editCellContext) return;
+      editCellContext.status = status;
+      const activeMap = {
+        overtime: 'bg-violet-600 border-violet-300 text-white shadow',
+        full: 'bg-[#00FF00] border-emerald-300 text-slate-950 shadow',
+        half: 'bg-[#FFD700] border-amber-200 text-slate-950 shadow',
+        off: 'bg-slate-600 border-slate-300 text-white shadow'
+      };
+      document.querySelectorAll('.att-modal-st').forEach(btn => {
+        const st = btn.dataset.attSt;
+        btn.className = `att-modal-st tap-btn py-3 px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 ${
+          st === status ? activeMap[st] : 'bg-slate-950 border-slate-700 text-slate-300 hover:bg-slate-800'
+        }`;
+      });
+    }
+
+    async function saveEditCell(mode) {
+      if (!editCellContext) return;
+      const { workerName, dateIso, status } = editCellContext;
+      const note = document.getElementById('editCellNoteInput').value.trim();
+      const targetUrl = gasUrl || DEFAULT_GAS_URL;
+      const btn = document.getElementById('btnSaveEditCell');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ 儲存中...'; }
+
+      const isClear = mode === 'clear';
+      const units = isClear ? '' : statusToUnits(status);
+
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 20000);
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          redirect: 'follow',
+          signal: controller.signal,
+          body: JSON.stringify({
+            action: 'saveAttendance',
+            dateIso,
+            reporter: '老闆管理調整',
+            siteNames: [],
+            records: [{
+              workerName,
+              status: isClear ? 'clear' : status,
+              units,
+              note
+            }]
+          })
+        });
+        clearTimeout(timer);
+        const json = await res.json();
+        if (!json || json.status !== 'ok') {
+          throw new Error(json?.message || '儲存失敗');
+        }
+
+        // 同步更新本地 monthRecords
+        monthRecords = monthRecords.filter(r => !(r.workerName === workerName && r.dateIso === dateIso));
+        if (!isClear) {
+          monthRecords.push({
+            dateIso,
+            workerName,
+            status,
+            units: statusToUnits(status),
+            siteName: '',
+            reporter: '老闆管理調整',
+            note,
+            updatedAt: new Date().toISOString()
+          });
+        }
+        closeEditCellModal();
+        renderAll();
+        showToast(isClear ? `🗑️ 已清除 ${workerName}（${dateIso}）紀錄` : `✅ 已更新 ${workerName}（${dateIso}）出勤`);
+      } catch (err) {
+        console.error(err);
+        showToast(`❌ 儲存失敗：${err?.message || '請檢查網路'}`);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '💾 儲存更新'; }
+      }
+    }
+
+    // ==========================================
+    // 師傅名冊管理 Modal
+    // ==========================================
+    function openRosterModal() {
+      rosterDraft = rosterList.map(w => ({ ...w }));
+      if (rosterDraft.length === 0) {
+        rosterDraft.push({ name: '', dailyWage: 0, active: true, note: '' });
+      }
+      renderRosterDraftRows();
+      document.getElementById('rosterModal').classList.remove('hidden');
+    }
+
+    function closeRosterModal() {
+      document.getElementById('rosterModal').classList.add('hidden');
+    }
+
+    function addRosterDraftRow() {
+      rosterDraft.push({ name: '', dailyWage: 0, active: true, note: '' });
+      renderRosterDraftRows();
+    }
+
+    function removeRosterDraftRow(idx) {
+      rosterDraft.splice(idx, 1);
+      renderRosterDraftRows();
+    }
+
+    function updateRosterDraftField(idx, field, val) {
+      if (!rosterDraft[idx]) return;
+      rosterDraft[idx][field] = val;
+    }
+
+    function renderRosterDraftRows() {
+      const container = document.getElementById('rosterRowsContainer');
+      if (!container) return;
+      container.innerHTML = rosterDraft.map((w, idx) => `
+        <div class="rounded-xl bg-slate-950 border border-slate-800 p-3 space-y-2 text-xs">
+          <div class="grid grid-cols-12 gap-2 items-center">
+            <div class="col-span-5">
+              <label class="block text-[10px] text-slate-400 mb-0.5">師傅姓名 *</label>
+              <input type="text" value="${escapeHtml(w.name)}" placeholder="例如：王師傅"
+                oninput="updateRosterDraftField(${idx}, 'name', this.value)"
+                class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-bold" />
+            </div>
+            <div class="col-span-4">
+              <label class="block text-[10px] text-slate-400 mb-0.5">日薪 ($)</label>
+              <input type="number" min="0" step="100" value="${w.dailyWage || ''}" placeholder="0"
+                oninput="updateRosterDraftField(${idx}, 'dailyWage', Number(this.value) || 0)"
+                class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-mono font-bold" />
+            </div>
+            <div class="col-span-3 flex flex-col items-end justify-end pt-3">
+              <label class="inline-flex items-center gap-1 cursor-pointer text-[11px] font-bold ${w.active ? 'text-emerald-300' : 'text-slate-500'}">
+                <input type="checkbox" ${w.active ? 'checked' : ''}
+                  onchange="updateRosterDraftField(${idx}, 'active', this.checked); renderRosterDraftRows();"
+                  class="w-3.5 h-3.5 accent-emerald-500 rounded" />
+                <span>${w.active ? '啟用' : '停用'}</span>
+              </label>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <input type="text" value="${escapeHtml(w.note || '')}" placeholder="備註（選填）"
+              oninput="updateRosterDraftField(${idx}, 'note', this.value)"
+              class="flex-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-300" />
+            <button type="button" onclick="removeRosterDraftRow(${idx})"
+              class="text-[11px] text-slate-500 hover:text-red-400 px-2 py-1">🗑️ 移除</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function postRosterToCloud(list, silent = false) {
+      const targetUrl = gasUrl || DEFAULT_GAS_URL;
+      const cleanList = list
+        .map(w => ({
+          name: String(w.name || '').trim(),
+          dailyWage: Math.max(0, Number(w.dailyWage) || 0),
+          active: w.active !== false,
+          note: String(w.note || '').trim()
+        }))
+        .filter(w => w.name);
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20000);
+      const res = await fetch(targetUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        redirect: 'follow',
+        signal: controller.signal,
+        body: JSON.stringify({
+          action: 'saveWorkerRoster',
+          workers: cleanList
+        })
+      });
+      clearTimeout(timer);
+      const json = await res.json();
+      if (!json || json.status !== 'ok') {
+        throw new Error(json?.message || '儲存名冊失敗');
+      }
+      rosterList = cleanList;
+      if (!silent) showToast(`✅ 已儲存師傅名冊（共 ${cleanList.length} 位）`);
+    }
+
+    async function saveRosterToCloud() {
+      const btn = document.getElementById('btnSaveRoster');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ 儲存中...'; }
+      try {
+        await postRosterToCloud(rosterDraft, false);
+        closeRosterModal();
+        renderAll();
+      } catch (err) {
+        console.error(err);
+        showToast(`❌ 儲存名冊失敗：${err?.message || '請檢查網路'}`);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '💾 儲存名冊'; }
+      }
+    }
+
+    // ==========================================
+    // 個人薪資對帳圖卡（白底黑字高解析 PNG）＋ CSV 匯出
+    // ==========================================
+    function renderPayrollCanvas(st) {
+      const w = st.worker;
+      const daysCount = getDaysInMonth(currentMonth);
+      const recMap = getRecordMap();
+
+      const dailyLines = [];
+      for (let d = 1; d <= daysCount; d++) {
+        const dateIso = `${currentMonth}-${String(d).padStart(2, '0')}`;
+        const rec = recMap.get(`${w.name}|${dateIso}`);
+        if (!rec) continue;
+        const stLabel = rec.status === 'overtime'
+          ? '🔥 加班(1工)'
+          : (rec.status === 'half' ? '🟡 半天(0.5工)' : (rec.status === 'off' ? '⬜ 休息(0工)' : '🟢 全天(1工)'));
+        dailyLines.push(`${Number(currentMonth.split('-')[1])}/${d}  ${stLabel}${rec.note ? ` [${rec.note}]` : ''}`);
+      }
+
+      const width = 1080;
+      const padX = 64;
+      const font = '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif';
+      const rowHeight = 46;
+      const cols = 2;
+      const rowsCount = Math.ceil(dailyLines.length / cols);
+      const listHeight = Math.max(80, rowsCount * rowHeight + 24);
+      const totalHeight = 520 + listHeight + (st.overtimeDetails.length > 0 ? 70 : 0) + (st.adjNote ? 50 : 0);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = totalHeight;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, totalHeight);
+      ctx.fillStyle = '#059669';
+      ctx.fillRect(0, 0, width, 18);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(20, 34, width - 40, totalHeight - 54);
+
+      let y = 96;
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `900 44px ${font}`;
+      ctx.fillText(`工班出工與薪資對帳單`, padX, y);
+
+      ctx.fillStyle = '#059669';
+      ctx.font = `800 32px ${font}`;
+      const mLabel = `${currentMonth.replace('-', ' 年 ')} 月`;
+      const mw = ctx.measureText(mLabel).width;
+      ctx.fillText(mLabel, width - padX - mw, y);
+
+      y += 56;
+      ctx.fillStyle = '#334155';
+      ctx.font = `800 34px ${font}`;
+      ctx.fillText(`師傅姓名：${w.name}　　日薪：$${st.dailyWage.toLocaleString()}`, padX, y);
+
+      y += 28;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(padX, y);
+      ctx.lineTo(width - padX, y);
+      ctx.stroke();
+
+      y += 46;
+      ctx.fillStyle = '#ecfdf5';
+      ctx.fillRect(padX, y - 34, width - padX * 2, 118);
+      ctx.fillStyle = '#065f46';
+      ctx.font = `800 28px ${font}`;
+      ctx.fillText(`全天 ${st.fullDays} 天・加班 ${st.overtimeDays} 天・半天 ${st.halfDays} 天・休息 ${st.offDays} 天`, padX + 20, y + 6);
+      ctx.font = `900 34px ${font}`;
+      ctx.fillText(`基本工數：${st.baseUnits} 工 × $${st.dailyWage.toLocaleString()} ＝ 基本薪資 $${st.basePay.toLocaleString()}`, padX + 20, y + 58);
+      y += 116;
+
+      if (st.overtimeDetails.length > 0) {
+        ctx.fillStyle = '#6d28d9';
+        ctx.font = `700 26px ${font}`;
+        ctx.fillText(`🔥 加班日期：${st.overtimeDetails.map(d => d.label).join('、')}`, padX, y);
+        y += 48;
+      }
+
+      ctx.fillStyle = '#1e293b';
+      ctx.font = `700 28px ${font}`;
+      ctx.fillText(`＋ 加班費／津貼：$${st.overtimePay.toLocaleString()}　　－ 借支／扣款：$${st.deduction.toLocaleString()}`, padX, y);
+      y += 54;
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `900 40px ${font}`;
+      ctx.fillText(`實領應發總計：$${st.totalPay.toLocaleString()}`, padX, y);
+      y += 32;
+
+      if (st.adjNote) {
+        y += 14;
+        ctx.fillStyle = '#475569';
+        ctx.font = `600 25px ${font}`;
+        ctx.fillText(`備註：${st.adjNote}`, padX, y);
+        y += 28;
+      }
+
+      y += 18;
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(padX, y);
+      ctx.lineTo(width - padX, y);
+      ctx.stroke();
+
+      y += 40;
+      ctx.fillStyle = '#475569';
+      ctx.font = `700 26px ${font}`;
+      ctx.fillText('【本月出勤日明細】', padX, y);
+      y += 40;
+
+      ctx.font = `600 24px ${font}`;
+      ctx.fillStyle = '#1e293b';
+      const colW = (width - padX * 2) / 2;
+      dailyLines.forEach((line, i) => {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        ctx.fillText(line, padX + col * colW, y + row * rowHeight);
+      });
+
+      return canvas;
+    }
+
+    async function exportPayrollCard(workerName, mode) {
+      const workers = getDisplayWorkers();
+      const worker = workers.find(w => w.name === workerName);
+      if (!worker) return;
+      const st = computeWorkerMonthlyStats(worker, getRecordMap(), getDaysInMonth(currentMonth));
+      const canvas = renderPayrollCanvas(st);
+      const fileName = `出工薪資_${currentMonth}_${workerName}.png`;
+
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) return;
+
+      if (mode === 'share') {
+        const file = new File([blob], fileName, { type: 'image/png' });
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file], title: `${currentMonth} ${workerName} 薪資對帳單` });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      showToast(`💾 已下載 ${workerName} 對帳圖卡`);
+    }
+
+    function exportMonthCsv() {
+      const workers = getDisplayWorkers();
+      if (workers.length === 0) {
+        showToast('⚠️ 本月尚無可匯出的資料');
+        return;
+      }
+      const daysCount = getDaysInMonth(currentMonth);
+      const recMap = getRecordMap();
+      const headers = ['師傅姓名', '日薪', '全天天數', '加班天數', '半天天數', '休息天數', '基本工數', '基本薪資', '加班費與津貼', '借支與扣款', '應發總計', '加班日期明細', '備註'];
+      const rows = [headers];
+
+      workers.forEach(w => {
+        const st = computeWorkerMonthlyStats(w, recMap, daysCount);
+        const otText = st.overtimeDetails.map(d => d.label).join('、');
+        rows.push([
+          w.name,
+          st.dailyWage,
+          st.fullDays,
+          st.overtimeDays,
+          st.halfDays,
+          st.offDays,
+          st.baseUnits,
+          st.basePay,
+          st.overtimePay,
+          st.deduction,
+          st.totalPay,
+          otText,
+          st.adjNote
+        ]);
+      });
+
+      const csvBody = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+      const blob = new Blob(['\uFEFF' + csvBody], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `工班出工薪資結算_${currentMonth}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      showToast(`📊 已匯出 ${currentMonth} CSV`);
+    }
+
+    // ==========================================
+    // 連線設定 Modal
+    // ==========================================
+    function openApiConfigModal() {
+      document.getElementById('apiUrlInput').value = gasUrl;
+      document.getElementById('apiConfigModal').classList.remove('hidden');
+    }
+    function closeApiConfigModal() {
+      document.getElementById('apiConfigModal').classList.add('hidden');
+    }
+    function saveApiUrl() {
+      const val = document.getElementById('apiUrlInput').value.trim();
+      if (!val.startsWith('https://script.google.com/')) {
+        showToast('⚠️ 請輸入正確的 Google Apps Script 網址');
+        return;
+      }
+      gasUrl = val;
+      localStorage.setItem('facade_gas_url', gasUrl);
+      closeApiConfigModal();
+      loadMonthAttendance(true);
+    }
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    (function initAttendancePage() {
+      document.getElementById('monthPickerInput').value = currentMonth;
+      loadMonthAttendance(false);
+    })();
+  </script>
+</body>
+</html>

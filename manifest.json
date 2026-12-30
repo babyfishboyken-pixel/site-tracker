@@ -1,8 +1,10 @@
 {
+  "id": "./index.html",
   "name": "工地立面進度色塊看板",
   "short_name": "工地進度",
   "description": "建築立面施工進度色塊管理系統（支援 Google 試算表雙向即時同步）",
   "start_url": "./index.html",
+  "scope": "./index.html",
   "display": "standalone",
   "background_color": "#0f172a",
   "theme_color": "#0f172a",
