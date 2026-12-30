@@ -15,14 +15,17 @@
 | 檔案 | 用途說明 |
 | :--- | :--- |
 | `index.html` | 工務端主看板 SPA（立面色塊看板、可展開具名標籤與三層聯動凍結二維對照矩陣熱力圖、統一分享彈窗含棟別／工項篩選矩陣圖卡與唯讀連結、`?readonly=1` 唯讀檢視模式、圖卡化待審核回報中心、📜 回報紀錄總表檢視視窗） |
-| `report.html` | 工班專用極簡回報頁（單一固定入口、頂部「📝 填寫回報｜📌 零星紀錄｜📜 歷史紀錄」三分頁切換；「📌 零星紀錄」供填寫不須追蹤進度之工地工作紀錄，僅填地點＋工作內容＋選填照片並記住常用地點 `worker_misc_sites_v1`，由工務過目後僅歸檔至歷史紀錄、絕不寫入立面總表；一般回報含案場連動自選、隱私隔離、免施作工項反灰鎖定、已完工樓層低調「已完」標記與送出前重疊確認彈窗、動態新增工地案場含相似名稱防呆、三欄工項按鈕網格含虛線「＋ 新增施工工項」彈窗與 `worker_custom_sites_tasks_v1` 本機自訂持久化即選、多筆區塊低飽和柔和循環背景色與左側微色條、兩段式預覽圖卡、防連點唯一單號 `submissionId`、20 秒高可靠度送出與 `worker_report_draft` 本機草稿暫存重送） |
+| `report.html` | 工班專用極簡回報頁（單一固定入口、頂部「📝 填寫回報｜📌 零星紀錄｜📜 歷史紀錄」三分頁切換；基本資訊與第 1 筆正中間內建「👷 今日出工點名」支援 `加班／全天／半天／休息` 四狀態、預設全員全天與同日覆蓋防重；「📌 零星紀錄」供填寫不須追蹤進度之工地工作紀錄，僅填地點＋工作內容＋選填照片並記住常用地點 `worker_misc_sites_v1`，由工務過目後僅歸檔至歷史紀錄、絕不寫入立面總表；一般回報含案場連動自選、隱私隔離、免施作工項反灰鎖定、已完工樓層低調「已完」標記與送出前重疊確認彈窗、動態新增工地案場含相似名稱防呆、三欄工項按鈕網格含虛線「＋ 新增施工工項」彈窗與 `worker_custom_sites_tasks_v1` 本機自訂持久化即選、多筆區塊低飽和柔和循環背景色與左側微色條、兩段式預覽圖卡、防連點唯一單號 `submissionId`、20 秒高可靠度送出與 `worker_report_draft` 本機草稿暫存重送） |
+| `attendance.html` | 獨立工班出工與月底薪資結算頁（與工地進度完全隔離，支援月曆 1～31 號出勤矩陣、點格補登／修改、師傅名冊與手動日薪管理、基本工數 `全天1／加班1／半天0.5／休息0` ＋獨立統計「加班 X 天」、手動填入加班費與扣款、個人白底 PNG 薪資對帳圖卡匯出／LINE 分享與 CSV 匯出） |
 | `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`、支援紫色「免追蹤零星工作紀錄單」排版）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
 | `report-history.js` | 共用「回報紀錄總表」模組（供 `index.html` 與 `report.html` 共用：呼叫 `action=getApprovedReports`、`mode=recent` 近 30 天極速載入與記憶體快取、選工地／選超過 30 天前日期／載入更早紀錄三情境自動拉取完整歷史、深色客製化工地選單＋放大鏡工地搜尋＋月曆小 Icon、全部／本月／本週＋重整鈕、純白底正式紀錄單排版含 5px 狀態色條與淺薄荷綠／淺紫零星紀錄案場橫幅、依「棟別＋樓層＋施工狀態＋備註」自動彙總合併工項、按需補下載一致版面 PNG 圖卡，顯示已核准與待審核並嚴格排除已駁回） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`index.html`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成兩個獨立桌面 App） |
-| `sw.js` | PWA Service Worker（`site-facade-tracker-v37`，納管 `index.html`、`report.html`、`report-card.js`、`report-history.js` 與兩套 manifest / icon） |
+| `manifest-attendance.json` | 出工與薪資結算獨立 PWA 設定檔（深石板／翡翠綠主題、`start_url` / `scope: "./attendance.html"`、`icon-attendance.svg`） |
+| `sw.js` | PWA Service Worker（`site-facade-tracker-v38`，納管 `index.html`、`report.html`、`attendance.html`、`report-card.js`、`report-history.js` 與三套 manifest / icon） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
+| `icon-attendance.svg` | 出工薪資頁 512×512 向量圖示（深藍綠漸層底色 `#0f172a → #064e3b` 搭配出勤日曆勾選圖示） |
 | `.gitignore` | 排除 `*.gs` 後端參考檔與系統暫存檔，避免推送至公開 GitHub 倉庫 |
 
 ---
@@ -175,8 +178,8 @@
 
 ### 4.2 Service Worker 快取策略（`sw.js`）
 - **註冊時機**：`index.html` 在 `window` `load` 事件後呼叫 `navigator.serviceWorker.register('./sw.js')`。
-- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v37'`（納管雙 PWA 設定檔、圖示、`report-card.js` 與 `report-history.js`）。
-- **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './report-card.js', './report-history.js', './manifest.json', './manifest-report.json', './icon.svg', './icon-report.svg']`。
+- **快取版本常數**：`CACHE_NAME = 'site-facade-tracker-v38'`（納管三套 PWA 設定檔、圖示、`attendance.html`、`report-card.js` 與 `report-history.js`）。
+- **預快取清單（`ASSETS`）**：`['./', './index.html', './report.html', './attendance.html', './report-card.js', './report-history.js', './manifest.json', './manifest-report.json', './manifest-attendance.json', './icon.svg', './icon-report.svg', './icon-attendance.svg']`。
 - **生命週期**：
   - `install`：開啟 `CACHE_NAME` 並 `cache.addAll(ASSETS)`，隨即呼叫 `self.skipWaiting()` 立即接管。
   - `activate`：刪除所有名稱不等於 `CACHE_NAME` 的舊快取，並呼叫 `self.clients.claim()` 立即控制已開啟頁面。
@@ -199,6 +202,8 @@
 | `site_tracker_view_state_v1` | 工務端目前瀏覽狀態（案場、視角、矩陣／條狀模式、單一工項、`scrollY`；雙寫 `sessionStorage` + `localStorage`） | 切換案場、視角、工項、捲動頁面或離開前自動儲存，重整載入完成後自動還原 |
 | `worker_custom_sites_tasks_v1` | 工班端自訂新增之工地與工項持久化清單（自動與雲端清單合併去重） | 工班於 `report.html` 新增工地／工項或送出回報時立即寫入，確保「再填一筆」立即可選 |
 | `worker_misc_sites_v1` | 工班端「📌 零星紀錄」常用免追蹤地點清單（最多保留最近 12 筆） | 送出免追蹤零星工作紀錄成功後自動記憶，供下次 1 鍵帶入 |
+| `worker_roster_names_v1` | `report.html` 每日出工點名快取之啟用師傅姓名清單（嚴格不含日薪） | `getWorkerRoster&mode=names` 同步成功時寫入 |
+| `attendance_adjustments_v1` | `attendance.html` 各月份各師傅手動加減項（加班費／津貼、借支／扣款、結算備註） | 於 `attendance.html` 輸入加減項或備註時即時儲存 |
 
 ---
 

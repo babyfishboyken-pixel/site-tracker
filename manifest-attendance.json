@@ -1,0 +1,20 @@
+{
+  "id": "./attendance.html",
+  "name": "工班出工與薪資結算",
+  "short_name": "出工薪資",
+  "description": "工班每日出工點名統整與月底薪資結算系統（獨立安裝版）",
+  "start_url": "./attendance.html",
+  "scope": "./attendance.html",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0f172a",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "icon-attendance.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
