@@ -60,15 +60,19 @@
       </div>
     </div>
 
-    <!-- 頂部雙分頁切換列：📝 填寫回報 ｜ 📜 歷史回報紀錄 -->
-    <div class="max-w-2xl mx-auto mt-2 grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-950/90 border border-slate-800">
+    <!-- 頂部三分頁切換列：📝 填寫回報 ｜ 📌 零星紀錄 ｜ 📜 歷史紀錄 -->
+    <div class="max-w-2xl mx-auto mt-2 grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-950/90 border border-slate-800">
       <button type="button" id="tabBtnWriteReport" onclick="switchWorkerTab('write')"
-        class="tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-extrabold bg-orange-600 text-white shadow flex items-center justify-center gap-1.5">
+        class="tap-btn py-2 px-1.5 sm:px-3 rounded-lg text-xs sm:text-sm font-extrabold bg-orange-600 text-white shadow flex items-center justify-center gap-1 whitespace-nowrap">
         <span>📝</span><span>填寫回報</span>
       </button>
+      <button type="button" id="tabBtnMiscLog" onclick="switchWorkerTab('misc')"
+        class="tap-btn py-2 px-1.5 sm:px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800/80 flex items-center justify-center gap-1 whitespace-nowrap">
+        <span>📌</span><span>零星紀錄</span>
+      </button>
       <button type="button" id="tabBtnHistoryReport" onclick="switchWorkerTab('history')"
-        class="tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800/80 flex items-center justify-center gap-1.5">
-        <span>📜</span><span>歷史回報紀錄</span>
+        class="tap-btn py-2 px-1.5 sm:px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800/80 flex items-center justify-center gap-1 whitespace-nowrap">
+        <span>📜</span><span>歷史紀錄</span>
       </button>
     </div>
   </header>
@@ -178,6 +182,65 @@
         <button onclick="resetForNextReport()" type="button"
           class="tap-btn w-full py-3.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-sm font-bold flex items-center justify-center gap-1.5">
           <span>🔄</span><span>繼續回報下一筆</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 免追蹤零星工地工作紀錄分頁（僅歸檔至歷史回報紀錄，不計入立面總表） -->
+    <section id="miscLogTabView" class="hidden space-y-4">
+      <div class="rounded-2xl bg-violet-500/10 border border-violet-400/40 px-3.5 py-2.5 text-xs text-violet-100 leading-relaxed flex items-start gap-2">
+        <span class="text-base leading-none mt-0.5 shrink-0">📌</span>
+        <div>
+          <div class="font-extrabold text-violet-200">免追蹤工地工作紀錄（不計入立面總表）</div>
+          <div class="text-[11px] text-violet-200/85 mt-0.5">適用修繕、零星支援或未建表案場；送出後由工務過目歸檔，僅留存於「歷史紀錄」與總表「回報紀錄」供日後翻找。</div>
+        </div>
+      </div>
+
+      <!-- 基本資訊：與一般回報同步記憶填寫人 -->
+      <section class="rounded-2xl bg-slate-900 border border-slate-800 p-4 shadow-lg space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-white flex items-center gap-1.5">
+            <span>👷</span><span>基本紀錄資訊</span>
+          </h2>
+          <span class="text-[11px] text-violet-300">免選棟別／樓層／工項</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="miscReporterInput" class="block text-xs font-bold text-slate-300 mb-1.5">
+              填寫人／工班廠商 <span class="text-red-400">*</span>
+            </label>
+            <input type="text" id="miscReporterInput" placeholder="例如：王師傅 / 大明防水"
+              oninput="handleReporterInput(this.value)"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-violet-400 focus:outline-none text-sm font-semibold text-white" />
+          </div>
+          <div>
+            <label for="miscWorkDateInput" class="block text-xs font-bold text-slate-300 mb-1.5">
+              施作日期 <span class="text-red-400">*</span>
+            </label>
+            <input type="date" id="miscWorkDateInput"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-violet-400 focus:outline-none text-sm font-semibold text-white" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 可多筆新增之零星紀錄卡片容器 -->
+      <div id="miscEntriesContainer" class="space-y-4">
+        <!-- 動態渲染零星紀錄項目 -->
+      </div>
+
+      <!-- 「＋ 再添一筆地點」按鈕 -->
+      <button onclick="addMiscEntry()" type="button"
+        class="tap-btn w-full py-3 px-4 rounded-2xl border-2 border-dashed border-violet-400/50 bg-violet-500/10 hover:bg-violet-500/15 text-violet-200 text-sm font-extrabold flex items-center justify-center gap-2">
+        <span class="text-base">＋</span>
+        <span>再添一筆地點（同一天跑多點可一起送出）</span>
+      </button>
+
+      <!-- 送出按鈕 -->
+      <div class="pt-1">
+        <button onclick="submitMiscLogReport()" id="btnSubmitMiscLog" type="button"
+          class="tap-btn w-full py-4 px-5 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white text-base font-extrabold shadow-xl shadow-violet-950/50 flex items-center justify-center gap-2">
+          <span id="btnSubmitMiscLogLabel">📤 送出零星工作紀錄</span>
         </button>
       </div>
     </section>
@@ -758,7 +821,12 @@
     }
 
     function handleReporterInput(val) {
-      localStorage.setItem('worker_report_name', val.trim());
+      const trimmed = val.trim();
+      localStorage.setItem('worker_report_name', trimmed);
+      const r1 = document.getElementById('reporterInput');
+      const r2 = document.getElementById('miscReporterInput');
+      if (r1 && r1.value !== val) r1.value = val;
+      if (r2 && r2.value !== val) r2.value = val;
     }
 
     // ==========================================
@@ -1593,6 +1661,7 @@
       if (isSubmittingReport) return;
       if (!confirm('確定要捨棄這筆尚未送出的暫存回報嗎？捨棄後將無法還原。')) return;
       currentSubmissionId = '';
+      miscSubmissionId = '';
       clearPendingReportDraft();
       showToast('🗑️ 已清除本機暫存回報');
     }
@@ -1777,9 +1846,286 @@
       );
     }
 
-    let workerActiveTab = 'write'; // 'write' | 'history'
+    let workerActiveTab = 'write'; // 'write' | 'misc' | 'history'
     let workerShowingSuccessView = false;
+    let lastSubmittedSourceTab = 'write'; // 紀錄送出成功前來源分頁（'write' | 'misc'）
     let workerHistoryController = null;
+
+    // ==========================================
+    // 免追蹤零星工作紀錄分頁邏輯（📌 零星紀錄）
+    // ==========================================
+    const WORKER_MISC_SITES_KEY = 'worker_misc_sites_v1';
+    let miscEntries = [];
+    let miscEntrySeq = 1;
+    let miscSubmissionId = '';
+
+    function loadRecentMiscSites() {
+      try {
+        const raw = localStorage.getItem(WORKER_MISC_SITES_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.filter(Boolean).slice(0, 12) : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveRecentMiscSites(siteNames) {
+      if (!Array.isArray(siteNames) || siteNames.length === 0) return;
+      const existing = loadRecentMiscSites();
+      const merged = [];
+      [...siteNames, ...existing].forEach(n => {
+        const clean = String(n || '').trim();
+        if (clean && !merged.includes(clean)) merged.push(clean);
+      });
+      try {
+        localStorage.setItem(WORKER_MISC_SITES_KEY, JSON.stringify(merged.slice(0, 12)));
+      } catch (_) {}
+    }
+
+    function createEmptyMiscEntry() {
+      return {
+        id: miscEntrySeq++,
+        siteName: '',
+        note: '',
+        photoBase64: '',
+        photoPreviewUrl: '',
+        photoInfoText: ''
+      };
+    }
+
+    function addMiscEntry() {
+      miscEntries.push(createEmptyMiscEntry());
+      renderMiscEntries();
+    }
+
+    function removeMiscEntry(entryId) {
+      if (miscEntries.length <= 1) return;
+      miscEntries = miscEntries.filter(e => e.id !== entryId);
+      renderMiscEntries();
+    }
+
+    function updateMiscEntryField(entryId, field, value) {
+      const entry = miscEntries.find(e => e.id === entryId);
+      if (!entry) return;
+      entry[field] = value;
+    }
+
+    function pickRecentMiscSite(entryId, siteName) {
+      const entry = miscEntries.find(e => e.id === entryId);
+      if (!entry) return;
+      entry.siteName = siteName;
+      renderMiscEntries();
+    }
+
+    async function handleMiscPhotoSelected(entryId, event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const entry = miscEntries.find(e => e.id === entryId);
+      if (!entry) return;
+      try {
+        showToast('正在壓縮現場照片（2048px JPEG）...');
+        const compressed = await compressImageToJpegBase64(file, 2048, 0.85);
+        entry.photoBase64 = compressed.base64;
+        entry.photoPreviewUrl = compressed.dataUrl;
+        entry.photoInfoText = `${compressed.width}×${compressed.height}（約 ${compressed.sizeKB} KB）`;
+        renderMiscEntries();
+        showToast(`✅ 照片已壓縮就緒（約 ${compressed.sizeKB} KB）`);
+      } catch (err) {
+        console.error(err);
+        showToast(`❌ 照片處理失敗：${err.message || '請重新選取'}`);
+      } finally {
+        event.target.value = '';
+      }
+    }
+
+    function removeMiscPhoto(entryId) {
+      const entry = miscEntries.find(e => e.id === entryId);
+      if (!entry) return;
+      entry.photoBase64 = '';
+      entry.photoPreviewUrl = '';
+      entry.photoInfoText = '';
+      renderMiscEntries();
+    }
+
+    function renderMiscEntries() {
+      const container = document.getElementById('miscEntriesContainer');
+      if (!container) return;
+      const recentMiscSites = loadRecentMiscSites();
+
+      container.innerHTML = miscEntries.map((entry, idx) => {
+        const theme = BLOCK_CARD_THEMES[(idx + 3) % BLOCK_CARD_THEMES.length];
+        const quickChipsHtml = recentMiscSites.length > 0 ? `
+          <div class="flex flex-wrap items-center gap-1.5 pt-1">
+            <span class="text-[11px] text-slate-400">常用地點：</span>
+            ${recentMiscSites.slice(0, 6).map(sName => `
+              <button type="button" onclick="pickRecentMiscSite(${entry.id}, '${escapeHtml(sName)}')"
+                class="px-2 py-0.5 rounded-lg bg-slate-950/90 hover:bg-violet-500/20 border border-slate-700 hover:border-violet-400/60 text-[11px] font-semibold text-slate-200 transition">
+                ${escapeHtml(sName)}
+              </button>
+            `).join('')}
+          </div>
+        ` : '';
+
+        return `
+          <section style="background-color: ${theme.bg}; border-color: ${theme.border}; border-left-color: ${theme.accent};"
+            class="rounded-2xl border border-l-4 p-4 shadow-lg space-y-3.5 transition-colors">
+            <div class="flex items-center justify-between border-b pb-2" style="border-color: ${theme.border};">
+              <div class="flex items-center gap-2 min-w-0">
+                <span style="background-color: ${theme.badgeBg}; border-color: ${theme.badgeBorder}; color: ${theme.badgeText};"
+                  class="px-2.5 py-0.5 rounded-lg border text-xs font-extrabold shrink-0">
+                  零星紀錄 #${idx + 1}
+                </span>
+                <span class="text-[11px] text-slate-400 truncate">不寫入立面總表</span>
+              </div>
+              ${miscEntries.length > 1 ? `
+                <button type="button" onclick="removeMiscEntry(${entry.id})"
+                  class="text-xs text-slate-400 hover:text-red-400 px-2 py-1 rounded-lg bg-slate-950/60 border border-slate-700/80">
+                  🗑️ 移除
+                </button>
+              ` : ''}
+            </div>
+
+            <!-- 1. 工地／地點名稱 -->
+            <div class="space-y-1.5">
+              <label class="block text-xs font-bold text-slate-200">
+                1. 工地／地點名稱 <span class="text-red-400">*</span>
+              </label>
+              <input type="text" value="${escapeHtml(entry.siteName)}"
+                placeholder="例如：大里透天修補、北屯王先生宅..."
+                oninput="updateMiscEntryField(${entry.id}, 'siteName', this.value)"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-violet-400 focus:outline-none text-sm font-semibold text-white placeholder-slate-500" />
+              ${quickChipsHtml}
+            </div>
+
+            <!-- 2. 工作內容／備註 -->
+            <div class="space-y-1.5">
+              <label class="block text-xs font-bold text-slate-200">
+                2. 工作內容／備註 <span class="text-red-400">*</span>
+              </label>
+              <textarea rows="3"
+                placeholder="例如：修補外窗矽利康 3 樘、現場丈量與收邊清潔..."
+                oninput="updateMiscEntryField(${entry.id}, 'note', this.value)"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-violet-400 focus:outline-none text-sm text-white placeholder-slate-500 leading-relaxed">${escapeHtml(entry.note)}</textarea>
+            </div>
+
+            <!-- 3. 現場照片（選填） -->
+            <div class="space-y-2">
+              <label class="block text-xs font-bold text-slate-300">
+                3. 現場照片（選填，自動壓縮備份至雲端）
+              </label>
+              ${entry.photoPreviewUrl ? `
+                <div class="rounded-xl bg-slate-950 border border-slate-700 p-2 space-y-2">
+                  <img src="${entry.photoPreviewUrl}" alt="現場照片預覽" class="w-full max-h-56 object-contain rounded-lg bg-black" />
+                  <div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
+                    <span>${escapeHtml(entry.photoInfoText || '已就緒')}</span>
+                    <button type="button" onclick="removeMiscPhoto(${entry.id})"
+                      class="text-red-300 hover:text-red-200 font-bold">✕ 移除照片</button>
+                  </div>
+                </div>
+              ` : `
+                <label class="tap-btn w-full py-2.5 px-3 rounded-xl bg-slate-950/90 hover:bg-slate-800 border border-dashed border-slate-600 text-xs font-bold text-slate-300 flex items-center justify-center gap-1.5 cursor-pointer">
+                  <span>📷</span><span>拍照或選擇現場照片</span>
+                  <input type="file" accept="image/*" class="hidden" onchange="handleMiscPhotoSelected(${entry.id}, event)" />
+                </label>
+              `}
+            </div>
+          </section>
+        `;
+      }).join('');
+    }
+
+    async function submitMiscLogReport() {
+      if (isSubmittingReport) return;
+      const reporter = (document.getElementById('miscReporterInput')?.value || document.getElementById('reporterInput')?.value || '').trim();
+      const workDateIso = document.getElementById('miscWorkDateInput')?.value || getTodayISO();
+      const workDateMD = formatIsoToMD(workDateIso);
+
+      if (!reporter) {
+        showToast('⚠️ 請填寫「填寫人／工班廠商」');
+        document.getElementById('miscReporterInput')?.focus();
+        return;
+      }
+
+      const preparedBlocks = [];
+      for (let i = 0; i < miscEntries.length; i++) {
+        const entry = miscEntries[i];
+        const siteName = String(entry.siteName || '').trim();
+        const note = String(entry.note || '').trim();
+        if (!siteName) {
+          showToast(`⚠️ 零星紀錄 #${i + 1} 請填寫「工地／地點名稱」`);
+          return;
+        }
+        if (!note) {
+          showToast(`⚠️ 零星紀錄 #${i + 1} 請填寫「工作內容／備註」`);
+          return;
+        }
+        preparedBlocks.push({
+          siteName,
+          building: '免追蹤',
+          floors: ['—'],
+          floorSummary: '免追蹤',
+          tasks: ['零星工作紀錄'],
+          status: 'log',
+          note,
+          imageBase64: entry.photoBase64 || '',
+          mimeType: entry.photoBase64 ? 'image/jpeg' : ''
+        });
+      }
+
+      if (!gasUrl) gasUrl = DEFAULT_GAS_URL;
+      localStorage.setItem('worker_report_name', reporter);
+      if (!miscSubmissionId) {
+        miscSubmissionId = generateSubmissionId();
+      }
+
+      const draftPayload = {
+        submissionId: miscSubmissionId,
+        isMiscLog: true,
+        reporter,
+        workDate: workDateMD,
+        blocks: preparedBlocks,
+        savedAt: new Date().toISOString()
+      };
+
+      isSubmittingReport = true;
+      const btnSubmit = document.getElementById('btnSubmitMiscLog');
+      const btnLabel = document.getElementById('btnSubmitMiscLogLabel');
+      if (btnSubmit) {
+        btnSubmit.disabled = true;
+        btnSubmit.classList.add('opacity-75');
+      }
+      if (btnLabel) btnLabel.textContent = '⏳ 資料傳送中，請勿關閉視窗...';
+
+      savePendingReportDraft(draftPayload);
+
+      try {
+        const json = await submitWorkerReportWithRetry(draftPayload, {
+          onRetry: (attempt, maxRetries) => {
+            if (btnLabel) btnLabel.textContent = `⏳ 連線較慢，自動重試中 (${attempt}/${maxRetries})，請勿關閉視窗...`;
+          }
+        });
+        isSubmittingReport = false;
+        handleSubmitSuccess(draftPayload, json);
+      } catch (err) {
+        console.error(err);
+        isSubmittingReport = false;
+        renderPendingDraftBanner();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (err && err.isNetworkError === false) {
+          showToast(`❌ ${err.message || '送出失敗，已保留本機暫存'}`);
+          alert(`❌ 送出失敗：${err.message || '伺服器回傳錯誤'}\n\n您的紀錄已保留於本機暫存，可稍後點擊頂部橫幅重新送出。`);
+        } else {
+          alert(OFFLINE_SAVED_ALERT_MSG);
+        }
+      } finally {
+        isSubmittingReport = false;
+        if (btnSubmit) {
+          btnSubmit.disabled = false;
+          btnSubmit.classList.remove('opacity-75');
+        }
+        if (btnLabel) btnLabel.textContent = '📤 送出零星工作紀錄';
+      }
+    }
 
     function updateWorkerHeaderHeightVar() {
       const hEl = document.getElementById('workerStickyHeader');
@@ -1802,18 +2148,30 @@
     }
 
     function switchWorkerTab(tab) {
-      workerActiveTab = tab === 'history' ? 'history' : 'write';
+      workerActiveTab = (tab === 'history' || tab === 'misc') ? tab : 'write';
       const btnWrite = document.getElementById('tabBtnWriteReport');
+      const btnMisc = document.getElementById('tabBtnMiscLog');
       const btnHistory = document.getElementById('tabBtnHistoryReport');
       const formView = document.getElementById('reportFormView');
+      const miscView = document.getElementById('miscLogTabView');
       const successView = document.getElementById('successView');
       const historyView = document.getElementById('historyTabView');
       const draftBanner = document.getElementById('pendingDraftBanner');
 
+      const inactiveTabCls = 'tap-btn py-2 px-1.5 sm:px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800/80 flex items-center justify-center gap-1 whitespace-nowrap';
+      if (btnWrite) btnWrite.className = workerActiveTab === 'write'
+        ? 'tap-btn py-2 px-1.5 sm:px-3 rounded-lg text-xs sm:text-sm font-extrabold bg-orange-600 text-white shadow flex items-center justify-center gap-1 whitespace-nowrap'
+        : inactiveTabCls;
+      if (btnMisc) btnMisc.className = workerActiveTab === 'misc'
+        ? 'tap-btn py-2 px-1.5 sm:px-3 rounded-lg text-xs sm:text-sm font-extrabold bg-violet-600 text-white shadow flex items-center justify-center gap-1 whitespace-nowrap'
+        : inactiveTabCls;
+      if (btnHistory) btnHistory.className = workerActiveTab === 'history'
+        ? 'tap-btn py-2 px-1.5 sm:px-3 rounded-lg text-xs sm:text-sm font-extrabold bg-sky-600 text-white shadow flex items-center justify-center gap-1 whitespace-nowrap'
+        : inactiveTabCls;
+
       if (workerActiveTab === 'history') {
-        if (btnHistory) btnHistory.className = 'tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-extrabold bg-sky-600 text-white shadow flex items-center justify-center gap-1.5';
-        if (btnWrite) btnWrite.className = 'tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800/80 flex items-center justify-center gap-1.5';
         if (formView) formView.classList.add('hidden');
+        if (miscView) miscView.classList.add('hidden');
         if (successView) successView.classList.add('hidden');
         if (draftBanner) draftBanner.classList.add('hidden');
         if (historyView) historyView.classList.remove('hidden');
@@ -1821,11 +2179,23 @@
         const ctrl = getWorkerHistoryController();
         if (ctrl) ctrl.open(false);
         window.scrollTo({ top: 0, behavior: 'auto' });
-      } else {
-        if (btnWrite) btnWrite.className = 'tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-extrabold bg-orange-600 text-white shadow flex items-center justify-center gap-1.5';
-        if (btnHistory) btnHistory.className = 'tap-btn py-2 px-3 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800/80 flex items-center justify-center gap-1.5';
+      } else if (workerActiveTab === 'misc') {
         if (historyView) historyView.classList.add('hidden');
-        if (workerShowingSuccessView) {
+        if (formView) formView.classList.add('hidden');
+        if (workerShowingSuccessView && lastSubmittedSourceTab === 'misc') {
+          if (miscView) miscView.classList.add('hidden');
+          if (successView) successView.classList.remove('hidden');
+        } else {
+          if (successView) successView.classList.add('hidden');
+          if (miscView) miscView.classList.remove('hidden');
+          const mr = document.getElementById('miscReporterInput');
+          if (mr && !mr.value) mr.value = localStorage.getItem('worker_report_name') || '';
+        }
+        renderPendingDraftBanner();
+      } else {
+        if (historyView) historyView.classList.add('hidden');
+        if (miscView) miscView.classList.add('hidden');
+        if (workerShowingSuccessView && lastSubmittedSourceTab === 'write') {
           if (formView) formView.classList.add('hidden');
           if (successView) successView.classList.remove('hidden');
         } else {
@@ -1838,9 +2208,18 @@
 
     function handleSubmitSuccess(draftPayload, json) {
       const { reporter, workDate, blocks: submittedBlocks } = draftPayload;
+      const isMiscLog = Boolean(
+        draftPayload.isMiscLog ||
+        (Array.isArray(submittedBlocks) && submittedBlocks.length > 0 && submittedBlocks.every(b => b.status === 'log' || b.building === '免追蹤'))
+      );
 
-      // 立即將本次新增的自訂工地與工項存入 localStorage 並合併至 availableSites，確保「繼續回報下一筆」立即可選
-      persistSubmittedCustomSitesAndTasks(submittedBlocks);
+      if (isMiscLog) {
+        // 零星免追蹤紀錄：僅記住常用地點，不寫入一般追蹤工地／工項清單
+        saveRecentMiscSites(submittedBlocks.map(b => b.siteName).filter(Boolean));
+      } else {
+        // 立即將本次新增的自訂工地與工項存入 localStorage 並合併至 availableSites，確保「繼續回報下一筆」立即可選
+        persistSubmittedCustomSitesAndTasks(submittedBlocks);
+      }
 
       // 同步將本次剛送出的回報以「🟡 待審核」注入歷史紀錄快取，切換至歷史分頁立即可見
       const histCtrl = getWorkerHistoryController();
@@ -1851,11 +2230,11 @@
 
       // 產生正式已送出版本的高解析彙整圖卡
       const finalCanvas = ReportCard.renderCardCanvas({
-        title: '工程施工進度回報單',
-        badgeText: '已送出待審核',
-        accentColor: '#ea580c',
-        siteHeaderBg: '#fff7ed',
-        siteHeaderText: '#9a3412',
+        title: isMiscLog ? '零星工作紀錄單' : '工程施工進度回報單',
+        badgeText: isMiscLog ? '免追蹤・待歸檔' : '已送出待審核',
+        accentColor: isMiscLog ? '#7c3aed' : '#ea580c',
+        siteHeaderBg: isMiscLog ? '#f5f3ff' : '#fff7ed',
+        siteHeaderText: isMiscLog ? '#5b21b6' : '#9a3412',
         workDate,
         reporter,
         blocks: submittedBlocks,
@@ -1864,22 +2243,27 @@
 
       lastSubmittedCanvas = finalCanvas;
       const safeSite = (submittedBlocks[0]?.siteName || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
-      lastSubmittedFileName = `進度回報_${workDate.replace('/', '-')}_${safeSite}_${reporter}.png`;
-      lastSubmittedTitle = `工程施工進度回報（${workDate} ${reporter}）`;
+      lastSubmittedFileName = `${isMiscLog ? '零星紀錄' : '進度回報'}_${workDate.replace('/', '-')}_${safeSite}_${reporter}.png`;
+      lastSubmittedTitle = `${isMiscLog ? '零星工作紀錄' : '工程施工進度回報'}（${workDate} ${reporter}）`;
 
       document.getElementById('notepadCardPreview').src = finalCanvas.toDataURL('image/png');
       const totalRows = json.insertedCount || submittedBlocks.reduce((acc, b) => acc + b.floors.length * b.tasks.length, 0);
-      document.getElementById('successDetailText').textContent =
-        `填寫人：${reporter}　｜　施作日期：${workDate}　｜　共送出 ${submittedBlocks.length} 組（${totalRows} 筆明細）`;
+      document.getElementById('successDetailText').textContent = isMiscLog
+        ? `填寫人：${reporter}　｜　施作日期：${workDate}　｜　共送出 ${submittedBlocks.length} 筆零星紀錄（不計入立面總表）`
+        : `填寫人：${reporter}　｜　施作日期：${workDate}　｜　共送出 ${submittedBlocks.length} 組（${totalRows} 筆明細）`;
 
       pendingSubmitDraft = null;
       currentSubmissionId = '';
+      miscSubmissionId = '';
+      lastSubmittedSourceTab = isMiscLog ? 'misc' : 'write';
       workerShowingSuccessView = true;
       document.getElementById('previewCardModal').classList.add('hidden');
       document.getElementById('reportFormView').classList.add('hidden');
+      const miscView = document.getElementById('miscLogTabView');
+      if (miscView) miscView.classList.add('hidden');
       document.getElementById('successView').classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      showToast('✅ 已送出回報，待工務確認');
+      showToast(isMiscLog ? '✅ 已送出零星工作紀錄，待工務確認歸檔' : '✅ 已送出回報，待工務確認');
     }
 
     async function confirmSubmitDraft() {
@@ -2025,13 +2409,21 @@
 
     function resetForNextReport() {
       currentSubmissionId = '';
+      miscSubmissionId = '';
       pendingSubmitDraft = null;
-      const lastSite = localStorage.getItem('worker_report_last_site') || '';
-      blocks = [createEmptyBlock(lastSite)];
-      renderBlocks();
       workerShowingSuccessView = false;
       document.getElementById('successView').classList.add('hidden');
-      document.getElementById('reportFormView').classList.remove('hidden');
+
+      if (lastSubmittedSourceTab === 'misc') {
+        miscEntries = [createEmptyMiscEntry()];
+        renderMiscEntries();
+        switchWorkerTab('misc');
+      } else {
+        const lastSite = localStorage.getItem('worker_report_last_site') || '';
+        blocks = [createEmptyBlock(lastSite)];
+        renderBlocks();
+        switchWorkerTab('write');
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -2480,12 +2872,20 @@
     }
 
     (function initPage() {
-      document.getElementById('reporterInput').value = localStorage.getItem('worker_report_name') || '';
-      document.getElementById('workDateInput').value = getTodayISO();
+      const savedName = localStorage.getItem('worker_report_name') || '';
+      const todayIso = getTodayISO();
+      document.getElementById('reporterInput').value = savedName;
+      document.getElementById('workDateInput').value = todayIso;
+      const miscRep = document.getElementById('miscReporterInput');
+      const miscDate = document.getElementById('miscWorkDateInput');
+      if (miscRep) miscRep.value = savedName;
+      if (miscDate) miscDate.value = todayIso;
 
       availableSites = loadCachedSiteStructures();
       blocks = [createEmptyBlock(localStorage.getItem('worker_report_last_site') || '')];
       renderBlocks();
+      miscEntries = [createEmptyMiscEntry()];
+      renderMiscEntries();
       renderPendingDraftBanner();
       updateWorkerHeaderHeightVar();
       window.addEventListener('resize', updateWorkerHeaderHeightVar);

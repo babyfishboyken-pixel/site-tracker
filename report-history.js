@@ -189,6 +189,7 @@
 
   function normalizeWorkStatus(raw) {
     const s = String(raw ?? '').trim().toLowerCase();
+    if (s === 'log' || s.includes('零星') || s.includes('免追蹤')) return 'log';
     if (['done', 'partial', 'issue', 'exempt', 'none'].includes(s)) return s;
     if (s.includes('免') || s.includes('不必')) return 'exempt';
     if (s.includes('部分') || s.includes('跳戶') || s.includes('一半') || s.includes('未完')) return 'partial';
@@ -199,6 +200,8 @@
 
   function getLightWorkStatusPill(status) {
     switch (status) {
+      case 'log':
+        return { text: '免追蹤紀錄', cls: 'bg-[#ede9fe] border-[#c4b5fd] text-[#6d28d9]' };
       case 'partial':
         return { text: '跳戶/部分', cls: 'bg-[#fef3c7] border-[#fcd34d] text-[#b45309]' };
       case 'issue':
@@ -211,6 +214,14 @@
       default:
         return { text: '已完工', cls: 'bg-[#dcfce7] border-[#86efac] text-[#15803d]' };
     }
+  }
+
+  function isMiscLogBlock(blk) {
+    if (!blk) return false;
+    const st = String(blk.status || '').trim().toLowerCase();
+    const bldg = String(blk.building || '').trim();
+    const tasks = Array.isArray(blk.tasks) ? blk.tasks : [];
+    return st === 'log' || bldg === '免追蹤' || (tasks.length === 1 && tasks[0] === '零星工作紀錄');
   }
 
   function formatFloorCompact(floors, siteFloors) {
@@ -298,6 +309,9 @@
 
       const safeFloors = floorsArr.length > 0 ? floorsArr : [''];
       const safeTasks = tasksArr.length > 0 ? tasksArr : [''];
+      const effectiveStatus = (status === 'log' || building === '免追蹤' || safeTasks.every(t => t === '零星工作紀錄'))
+        ? 'log'
+        : status;
 
       safeTasks.forEach(tName => {
         safeFloors.forEach(fName => {
@@ -314,7 +328,7 @@
             building,
             floor: fName,
             task: tName,
-            status,
+            status: effectiveStatus,
             note,
             photoUrl
           });
@@ -757,15 +771,20 @@
             }));
 
         const isPending = card.reviewState === 'pending';
+        const isMiscCard = (card.mergedBlocks || []).length > 0 && card.mergedBlocks.every(isMiscLogBlock);
         const workDateLabel = card.workDate || formatShortMD(card.dateIso) || card.dateIso;
         const footerTime = card.timestamp || `${card.dateIso}${card.timeHM ? ' ' + card.timeHM : ''}`;
 
         const canvas = global.ReportCard.renderCardCanvas({
-          title: isPending ? '工程進度待審核紀錄單' : '工程進度正式核准紀錄單',
-          badgeText: isPending ? '待審核確認' : '已核准入表',
-          accentColor: isPending ? '#d97706' : '#059669',
-          siteHeaderBg: '#ecfdf5',
-          siteHeaderText: '#065f46',
+          title: isMiscCard
+            ? (isPending ? '零星工作紀錄單（待確認）' : '零星工作紀錄單')
+            : (isPending ? '工程進度待審核紀錄單' : '工程進度正式核准紀錄單'),
+          badgeText: isMiscCard
+            ? (isPending ? '待確認歸檔' : '已歸檔紀錄')
+            : (isPending ? '待審核確認' : '已核准入表'),
+          accentColor: isPending ? '#d97706' : (isMiscCard ? '#7c3aed' : '#059669'),
+          siteHeaderBg: isMiscCard ? '#f5f3ff' : '#ecfdf5',
+          siteHeaderText: isMiscCard ? '#5b21b6' : '#065f46',
           workDate: workDateLabel,
           reporter: card.reporter,
           footerText: `回報時間：${footerTime}　｜　工地立面進度看板`,
@@ -774,10 +793,10 @@
         });
 
         const safeSite = (card.siteName || '工地').replace(/[\\/:*?"<>|\s]+/g, '');
-        const safeBldg = (card.building || '').replace(/[\\/:*?"<>|\s]+/g, '');
+        const safeBldg = isMiscCard ? '' : (card.building || '').replace(/[\\/:*?"<>|\s]+/g, '');
         const safeDate = (card.dateIso || getTodayIso()).replace(/[^0-9-]/g, '');
         const safeReporter = (card.reporter || '工班').replace(/[\\/:*?"<>|\s]+/g, '');
-        const prefix = isPending ? '施工回報' : '核准進度';
+        const prefix = isMiscCard ? '零星紀錄' : (isPending ? '施工回報' : '核准進度');
         const fileName = `${prefix}_${safeDate}_${safeSite}${safeBldg ? '_' + safeBldg : ''}_${safeReporter}.png`;
 
         await global.ReportCard.saveCardToDevice(canvas, fileName, notify);
@@ -1220,19 +1239,44 @@
 
         const cardsHtml = dg.items.map(({ card, flatIdx }) => {
           const isPending = card.reviewState === 'pending';
-          const topBarColor = isPending ? '#d97706' : '#059669';
-          const docTitle = isPending ? '工程進度待審核紀錄單' : '工程進度正式核准紀錄單';
-          const badgeLabel = isPending ? '待審核確認' : '已核准入表';
+          const isMiscCard = (card.mergedBlocks || []).length > 0 && card.mergedBlocks.every(isMiscLogBlock);
+          const topBarColor = isPending ? '#d97706' : (isMiscCard ? '#7c3aed' : '#059669');
+          const docTitle = isMiscCard
+            ? (isPending ? '零星工作紀錄單（待確認）' : '零星工作紀錄單')
+            : (isPending ? '工程進度待審核紀錄單' : '工程進度正式核准紀錄單');
+          const badgeLabel = isMiscCard
+            ? (isPending ? '待確認歸檔' : '已歸檔紀錄')
+            : (isPending ? '待審核確認' : '已核准入表');
+          const siteBannerBg = isMiscCard ? '#f5f3ff' : '#ecfdf5';
+          const siteBannerColor = isMiscCard ? '#5b21b6' : '#065f46';
 
           const displayWorkDate = card.workDate || formatShortMD(card.dateIso) || card.dateIso;
           const footerTime = card.timestamp || `${card.dateIso}${card.timeHM ? ' ' + card.timeHM : ''}`;
 
           // 依「棟別 ＋ 樓層 ＋ 施工狀態 ＋ 備註」彙總合併之明細區塊，排版與備註呈現 100% 對齊 report-card.js
           const blocksHtml = (card.mergedBlocks || []).map(blk => {
-            const stPill = getLightWorkStatusPill(blk.status);
+            const isMiscBlk = isMiscLogBlock(blk);
+            const stPill = getLightWorkStatusPill(isMiscBlk ? 'log' : blk.status);
+            const blkNote = String(blk.note || '').trim();
+            if (isMiscBlk) {
+              return `
+                <div class="py-2 border-b border-dashed border-slate-200 last:border-b-0">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="text-[13px] sm:text-sm font-black text-[#0f172a] leading-tight">
+                      • 零星工作紀錄
+                    </div>
+                    <span class="px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold leading-tight whitespace-nowrap shrink-0 ${stPill.cls}">
+                      ${stPill.text}
+                    </span>
+                  </div>
+                  <div class="mt-0.5 pl-3.5 text-xs sm:text-[13px] font-bold text-[#1e293b] leading-snug whitespace-pre-wrap break-words">
+                    工作內容：${escapeHtml(blkNote || '（未填寫工作內容）')}
+                  </div>
+                </div>
+              `;
+            }
             const headlineText = [blk.building, blk.floorSummary].filter(Boolean).join('　');
             const taskJoined = (blk.tasks || []).join('、');
-            const blkNote = String(blk.note || '').trim();
             return `
               <div class="py-2 border-b border-dashed border-slate-200 last:border-b-0">
                 <div class="flex items-center justify-between gap-2">
@@ -1266,7 +1310,7 @@
 
           return `
             <article class="rounded-2xl bg-white border border-slate-200 shadow-md overflow-hidden">
-              <!-- 1. 頂部 5px 實心狀態色條（已核准 #059669 / 待審核 #d97706） -->
+              <!-- 1. 頂部 5px 實心狀態色條（已核准 #059669 / 零星紀錄 #7c3aed / 待審核 #d97706） -->
               <div style="height: 5px; background-color: ${topBarColor};"></div>
 
               <!-- 白底正式紀錄單主體（精簡緊湊內距，對齊匯出圖卡比例） -->
@@ -1290,9 +1334,10 @@
                 <!-- 深色實線分隔線（1.5px solid #1e293b） -->
                 <div class="mt-2" style="border-bottom: 1.5px solid #1e293b;"></div>
 
-                <!-- 3. 案場名稱橫幅（淺薄荷綠 #ecfdf5 ＋ 深綠粗體） -->
-                <div class="mt-2.5 px-2.5 py-1 rounded-lg" style="background-color: #ecfdf5; color: #065f46;">
+                <!-- 3. 案場名稱橫幅（一般進度淺薄荷綠 #ecfdf5 / 零星紀錄淺紫 #f5f3ff） -->
+                <div class="mt-2.5 px-2.5 py-1 rounded-lg flex items-center justify-between gap-2" style="background-color: ${siteBannerBg}; color: ${siteBannerColor};">
                   <div class="text-xs sm:text-sm font-black tracking-wide truncate">【${escapeHtml(card.siteName)}】</div>
+                  ${isMiscCard ? '<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-white/80 border border-violet-200 text-violet-700 shrink-0">不計入總表</span>' : ''}
                 </div>
 
                 <!-- 4. 依「棟別 ＋ 樓層 ＋ 施工狀態 ＋ 備註」彙總合併之工項明細 -->

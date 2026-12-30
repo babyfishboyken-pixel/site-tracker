@@ -14,6 +14,7 @@
     done: { label: '已完工', color: '#15803d', bg: '#dcfce7', border: '#86efac' },
     partial: { label: '僅做一半', color: '#b45309', bg: '#fef3c7', border: '#fcd34d' },
     issue: { label: '缺料待修', color: '#dc2626', bg: '#fee2e2', border: '#fca5a5' },
+    log: { label: '免追蹤紀錄', color: '#6d28d9', bg: '#ede9fe', border: '#c4b5fd' },
     none: { label: '未施作', color: '#475569', bg: '#f1f5f9', border: '#cbd5e1' }
   };
 
@@ -212,15 +213,20 @@
         y += 72;
 
         group.entries.forEach(entry => {
-          const statusMeta = getStatusMeta(entry.status);
+          const isMiscLog = entry.status === 'log' || entry.building === '免追蹤' || (entry.tasks.length === 1 && entry.tasks[0] === '零星工作紀錄');
+          const statusMeta = getStatusMeta(isMiscLog ? 'log' : entry.status);
           const taskText = entry.tasks.join('、');
-          const headline = `${entry.building}　${entry.floorSummary}`;
+          const headline = isMiscLog
+            ? '零星工作紀錄'
+            : `${entry.building}　${entry.floorSummary}`;
 
           mCtx.font = `700 34px ${fontFamily}`;
-          const taskLines = wrapText(mCtx, `工項：${taskText}`, contentWidth - 40);
+          const taskLines = isMiscLog
+            ? wrapText(mCtx, `工作內容：${entry.note || '（未填寫工作內容）'}`, contentWidth - 40)
+            : wrapText(mCtx, `工項：${taskText}`, contentWidth - 40);
 
           let noteLines = [];
-          if (entry.note) {
+          if (!isMiscLog && entry.note) {
             mCtx.font = `500 28px ${fontFamily}`;
             noteLines = wrapText(mCtx, `備註：${entry.note}`, contentWidth - 40);
           }

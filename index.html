@@ -1399,6 +1399,7 @@
             return {
               itemId: item.itemId,
               type: 'report_approve',
+              isLogOnly: Boolean(item.isLogOnly),
               reportId: item.reportId,
               allRowNumbers: item.allRowNumbers || [],
               cells: item.cells || [],
@@ -1702,12 +1703,13 @@
       const entry = {
         itemId: nextQueueTaskId('rep'),
         type: 'report_approve',
+        isLogOnly: Boolean(taskSpec.isLogOnly),
         reportId: taskSpec.reportId,
         allRowNumbers: [...(snapshot.allRowNumbers || [])],
-        cells: expandedCells,
-        tasksToCreate: (taskSpec.tasksToCreate || []).map(t => ({ ...t })),
+        cells: taskSpec.isLogOnly ? [] : expandedCells,
+        tasksToCreate: taskSpec.isLogOnly ? [] : (taskSpec.tasksToCreate || []).map(t => ({ ...t })),
         groupSnapshot: snapshot,
-        cellBaselines: taskSpec.cellBaselines || [],
+        cellBaselines: taskSpec.isLogOnly ? [] : (taskSpec.cellBaselines || []),
         createdAt: nowTs,
         updatedAt: nowTs,
         state: 'queued'
@@ -2048,10 +2050,15 @@
               return;
             }
 
-            if (succeededSet.has(entry.itemId) || entry.cells.length === 0) {
+            if (succeededSet.has(entry.itemId) || (!entry.isLogOnly && entry.cells.length === 0)) {
               // 全部寫入成功並完成結案
               removeQueueTaskById(entry.itemId);
               if (indexHistoryController) indexHistoryController.invalidateCache();
+
+              if (entry.isLogOnly) {
+                showToast(`✅ 已歸檔「${snap.reporter || '工班'}」的零星工作紀錄（不計入立面總表）`);
+                return;
+              }
 
               let lastTask = '';
               allOriginalCells.forEach(c => {
@@ -6690,12 +6697,26 @@
 
     function normalizeStatusValue(rawStatus) {
       const s = String(rawStatus ?? '').trim().toLowerCase();
+      if (s === 'log' || s.includes('零星') || s.includes('免追蹤')) return 'log';
       if (['done', 'partial', 'issue', 'none', 'exempt'].includes(s)) return s;
       if (s.includes('免') || s.includes('不必')) return 'exempt';
       if (s.includes('完工') || s.includes('完成') || s === 'ok') return 'done';
       if (s.includes('部分') || s.includes('跳戶') || s.includes('一半') || s.includes('未完成')) return 'partial';
       if (s.includes('缺') || s.includes('修') || s.includes('異常')) return 'issue';
       return 'done';
+    }
+
+    function isMiscLogRow(r) {
+      if (!r) return false;
+      const st = String(r.status || '').trim().toLowerCase();
+      const bldg = String(r.building || '').trim();
+      const task = String(r.task || '').trim();
+      return st === 'log' || bldg === '免追蹤' || task === '零星工作紀錄';
+    }
+
+    function isPendingGroupMiscLog(group) {
+      if (!group || !Array.isArray(group.rows) || group.rows.length === 0) return false;
+      return group.rows.every(isMiscLogRow);
     }
 
     let indexHistoryController = null;
@@ -6872,6 +6893,7 @@
       const activeKeys = new Set();
 
       group.rows.forEach(r => {
+        if (isMiscLogRow(r)) return; // 免追蹤零星紀錄不比對、不建立立面總表工項
         const sObj = sites.find(s => s.name === r.siteName);
         if (!r.task) return;
         const existsInSite = Boolean(sObj && Array.isArray(sObj.tasks) && sObj.tasks.includes(r.task));
@@ -6927,17 +6949,18 @@
     }
 
     function buildGroupPreviewCardDataUrl(group) {
+      const isMiscLog = isPendingGroupMiscLog(group);
       const { effectiveRows } = getEffectiveRowsForGroup(group);
       const cardBlocks = ReportCard.rowsToCardBlocks(effectiveRows, sites);
       return ReportCard.renderCardDataUrl({
-        title: '工班進度回報（待審核）',
-        badgeText: '待工務審核',
-        accentColor: '#d97706',
-        siteHeaderBg: '#fffbeb',
-        siteHeaderText: '#92400e',
+        title: isMiscLog ? '零星工作紀錄單（待確認）' : '工班進度回報（待審核）',
+        badgeText: isMiscLog ? '免追蹤・僅歸檔' : '待工務審核',
+        accentColor: isMiscLog ? '#7c3aed' : '#d97706',
+        siteHeaderBg: isMiscLog ? '#f5f3ff' : '#fffbeb',
+        siteHeaderText: isMiscLog ? '#5b21b6' : '#92400e',
         workDate: group.workDate || getTodayMD(),
         reporter: group.reporter || '未署名',
-        footerText: `送出時間：${group.timestamp || '—'}　｜　工班回報待審核區`,
+        footerText: `送出時間：${group.timestamp || '—'}　｜　${isMiscLog ? '免追蹤零星工作紀錄' : '工班回報待審核區'}`,
         blocks: cardBlocks,
         sitesLookup: sites
       });
@@ -7350,6 +7373,7 @@
           </div>
         ` : '';
 
+        const isMiscLog = isPendingGroupMiscLog(group);
         const hasPartialFailure = isPendingGroupPartialFailure(group);
         const partialFailureNotes = hasPartialFailure ? extractPartialFailureNotes(group) : [];
         const partialFailureBoxHtml = hasPartialFailure ? `
@@ -7363,8 +7387,18 @@
           </div>
         ` : '';
 
+        const miscNoticeHtml = isMiscLog ? `
+          <div class="rounded-xl bg-violet-500/15 border border-violet-400/50 px-3 py-2 text-[11px] text-violet-200 font-semibold leading-relaxed">
+            📌 此為「免追蹤零星工作紀錄」——確認歸檔後僅留存於「📜 回報紀錄」供日後查詢，<strong>不會寫入案場立面總表、亦不計入進度計算</strong>。
+          </div>
+        ` : '';
+
+        const articleCls = hasPartialFailure
+          ? 'bg-red-950/25 border-2 border-red-500/90 shadow-lg shadow-red-950/40'
+          : (isMiscLog ? 'bg-violet-950/15 border border-violet-500/50 shadow-lg' : 'bg-slate-950/80 border border-amber-500/35 shadow-lg');
+
         return `
-          <article class="rounded-2xl ${hasPartialFailure ? 'bg-red-950/25 border-2 border-red-500/90 shadow-lg shadow-red-950/40' : 'bg-slate-950/80 border border-amber-500/35 shadow-lg'} p-3.5 space-y-3">
+          <article class="rounded-2xl ${articleCls} p-3.5 space-y-3">
             <!-- 審核卡片標題資訊 -->
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div class="flex flex-wrap items-center gap-2">
@@ -7372,11 +7406,15 @@
                   <span class="px-2 py-0.5 rounded-lg bg-red-600 border border-red-400 text-white font-extrabold shadow">
                     🚨 前次寫入失敗（待重審）
                   </span>
+                ` : (isMiscLog ? `
+                  <span class="px-2 py-0.5 rounded-lg bg-violet-500/25 border border-violet-400/60 text-violet-200 font-extrabold">
+                    📌 免追蹤零星紀錄 #${gIdx + 1}
+                  </span>
                 ` : `
                   <span class="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-300 font-extrabold">
                     待審核 #${gIdx + 1}
                   </span>
-                `}
+                `)}
                 <span class="font-bold text-white">👷 ${escapeHtml(group.reporter)}</span>
                 <span class="text-slate-400">📅 施作：${escapeHtml(group.workDate)}</span>
               </div>
@@ -7388,6 +7426,9 @@
 
             <!-- 若為前次部分寫入失敗之瘦身單，置頂顯示紅色原因警示 -->
             ${partialFailureBoxHtml}
+
+            <!-- 若為免追蹤零星工作紀錄，顯示不入總表說明 -->
+            ${miscNoticeHtml}
 
             <!-- 偵測到新工項時：提供自動新增（預設勾選）／對應既有工項／取消勾選略過 -->
             ${newTasksHtml}
@@ -7403,15 +7444,17 @@
             <!-- 展開的編輯表單（點擊「✏️ 編輯」顯示） -->
             ${editSectionHtml}
 
-            <!-- 三項審核操作按鈕 -->
-            <div class="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800">
-              <button type="button" onclick="toggleEditPendingGroup(${gIdx})" id="btnEditGroup_${gIdx}"
-                class="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-100 flex items-center justify-center gap-1">
-                <span>✏️</span><span>${group.editing ? '收合編輯' : '編輯'}</span>
-              </button>
+            <!-- 審核操作按鈕（零星紀錄僅歸檔不寫入總表） -->
+            <div class="grid ${isMiscLog ? 'grid-cols-2' : 'grid-cols-3'} gap-2 pt-1 border-t border-slate-800">
+              ${!isMiscLog ? `
+                <button type="button" onclick="toggleEditPendingGroup(${gIdx})" id="btnEditGroup_${gIdx}"
+                  class="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-100 flex items-center justify-center gap-1">
+                  <span>✏️</span><span>${group.editing ? '收合編輯' : '編輯'}</span>
+                </button>
+              ` : ''}
               <button type="button" onclick="approvePendingGroup(${gIdx})" id="btnApproveGroup_${gIdx}"
-                class="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-extrabold text-white shadow flex items-center justify-center gap-1">
-                <span>✅</span><span>核准並寫入總表</span>
+                class="py-2.5 px-2 rounded-xl ${isMiscLog ? 'bg-violet-600 hover:bg-violet-500' : 'bg-emerald-600 hover:bg-emerald-500'} text-xs font-extrabold text-white shadow flex items-center justify-center gap-1">
+                <span>✅</span><span>${isMiscLog ? '確認歸檔（不入總表）' : '核准並寫入總表'}</span>
               </button>
               <button type="button" onclick="rejectPendingGroup(${gIdx})" id="btnRejectGroup_${gIdx}"
                 class="py-2.5 px-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-xs font-bold text-red-300 flex items-center justify-center gap-1">
@@ -7523,6 +7566,30 @@
     async function approvePendingGroup(gIdx) {
       const group = pendingGroups[gIdx];
       if (!group) return;
+
+      // 分支：免追蹤零星工作紀錄 — 僅過目歸檔至歷史回報紀錄，完全不寫入立面總表也不建立新工項
+      if (isPendingGroupMiscLog(group)) {
+        const snapshot = buildCleanGroupSnapshot(group);
+        pendingGroups.splice(gIdx, 1);
+        updatePendingBadge();
+        renderPendingReportsList();
+        if (pendingGroups.length === 0) {
+          closePendingModal();
+        }
+        enqueueResolveWorkerReportTask({
+          reportId: snapshot.key,
+          decision: 'approved',
+          isLogOnly: true,
+          groupSnapshot: snapshot,
+          effectiveRows: [],
+          tasksToCreate: [],
+          cellBaselines: []
+        });
+        showToast(isDeviceOnline()
+          ? `📌 已將「${snapshot.reporter}」零星紀錄送出歸檔（不寫入總表）`
+          : `📴 目前離線，已暫存「${snapshot.reporter}」零星紀錄歸檔`);
+        return;
+      }
 
       // 若仍在編輯狀態，自動套用最新編輯內容
       if (group.editing && Array.isArray(group.draftRows)) {
