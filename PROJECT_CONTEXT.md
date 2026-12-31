@@ -17,12 +17,12 @@
 | `index.html` | 工務端主看板 SPA（立面色塊看板、可展開具名標籤與三層聯動凍結二維對照矩陣熱力圖、統一分享彈窗含棟別／工項篩選矩陣圖卡與唯讀連結、`?readonly=1` 唯讀檢視模式、圖卡化待審核回報中心、📜 回報紀錄總表檢視視窗） |
 | `report.html` | 工班專用極簡回報頁（單一固定入口、頂部「📝 填寫回報｜📌 零星紀錄｜📜 歷史紀錄」三分頁切換；「📝 填寫回報」與「📌 零星紀錄」兩個分頁共用同一個「👷 今日出工點名」區塊，切換分頁即時連動狀態，支援 `加班／全天／半天／休息` 四狀態、預設全員全天、同日覆蓋防重，且送出一般進度或零星紀錄皆自動夾帶寫入 `每日出工紀錄`；「📌 零星紀錄」供填寫不須追蹤進度之工地工作紀錄，僅填地點＋工作內容＋選填照片並記住常用地點 `worker_misc_sites_v1`，由工務過目後僅歸檔至歷史紀錄、絕不寫入立面總表；一般回報含案場連動自選、隱私隔離、免施作工項反灰鎖定、已完工樓層低調「已完」標記與送出前重疊確認彈窗、動態新增工地案場含相似名稱防呆、三欄工項按鈕網格含虛線「＋ 新增施工工項」彈窗與 `worker_custom_sites_tasks_v1` 本機自訂持久化即選、多筆區塊低飽和柔和循環背景色與左側微色條、兩段式預覽圖卡、防連點唯一單號 `submissionId`、20 秒高可靠度送出與 `worker_report_draft` 本機草稿暫存重送） |
 | `attendance/index.html`（舊網址 `attendance.html` 自動導向） | 獨立工班出工與月底薪資結算 PWA（獨立子目錄 `attendance/`＋專屬 `attendance/manifest.json`＋獨立 `attendance/sw.js`，徹底避開與 `工地進度` PWA Scope 衝突，支援手機獨立安裝成第 3 顆 App；支援月曆 1～31 號出勤矩陣、點格補登／修改、師傅名冊與手動日薪管理、基本工數 `全天1／加班1／半天0.5／休息0` ＋獨立統計「加班 X 天」、手動填入加班費與扣款、個人白底 PNG 薪資對帳圖卡匯出／LINE 分享與 CSV 匯出） |
-| `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`、支援紫色「免追蹤零星工作紀錄單」排版）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
-| `report-history.js` | 共用「回報紀錄總表」模組（供 `index.html` 與 `report.html` 共用：呼叫 `action=getApprovedReports`、`mode=recent` 近 30 天極速載入與記憶體快取、選工地／選超過 30 天前日期／載入更早紀錄三情境自動拉取完整歷史、深色客製化工地選單＋放大鏡工地搜尋＋月曆小 Icon、全部／本月／本週＋重整鈕、純白底正式紀錄單排版含 5px 狀態色條與淺薄荷綠／淺紫零星紀錄案場橫幅、依「棟別＋樓層＋施工狀態＋備註」自動彙總合併工項、按需補下載一致版面 PNG 圖卡，顯示已核准與待審核並嚴格排除已駁回） |
+| `report-card.js` | 共用進度彙整圖卡繪製（HTML5 Canvas 白底黑字、自動合併連續樓層如 `5~2F`、支援紫色「免追蹤零星工作紀錄單」排版、底部獨立一列顯示「出工紀錄」：`formatAttendanceSummary` 全員全天／加班顯示「全員上班」，有人休假／半天僅列「XX休假、XX半天」，無紀錄自動隱藏）與原生雙軌匯出模組（Web Share API 檔案分享 + Blob 下載） |
+| `report-history.js` | 共用「回報紀錄總表」模組（供 `index.html` 與 `report.html` 共用：呼叫 `action=getApprovedReports`、`mode=recent` 近 30 天極速載入與記憶體快取、選工地／選超過 30 天前日期／載入更早紀錄三情境自動拉取完整歷史、深色客製化工地選單＋放大鏡工地搜尋＋月曆小 Icon、全部／本月／本週＋重整鈕、純白底正式紀錄單排版含 5px 狀態色條與淺薄荷綠／淺紫零星紀錄案場橫幅、依「棟別＋樓層＋施工狀態＋備註」自動彙總合併工項、底部同步呈現當日「出工紀錄」列並於按需補下載 PNG 圖卡一致顯示，顯示已核准與待審核並嚴格排除已駁回） |
 | `manifest.json` | 工務主看板 PWA 設定檔（青綠／深藍主題、`id` / `start_url` / `scope: "./index.html"`、`icon.svg`） |
 | `manifest-report.json` | 工班回報頁獨立 PWA 設定檔（醒目橘色主題 `#ea580c`、`start_url` / `scope: "./report.html"`、`icon-report.svg`，支援手機同時安裝成獨立桌面 App） |
 | `attendance/manifest.json`、`attendance/sw.js` | 出工與薪資結算專屬獨立 PWA 設定檔與 Service Worker（`id: "/site-tracker/attendance/"`、`start_url` / `scope: "./"`、快取 `site-attendance-tracker-v1`、`../icon-attendance.svg`） |
-| `sw.js` | 主看板 PWA Service Worker（`site-facade-tracker-v40`，僅清理 `site-facade-tracker-*` 舊快取，不干擾 `attendance/sw.js`） |
+| `sw.js` | 主看板 PWA Service Worker（`site-facade-tracker-v41`，僅清理 `site-facade-tracker-*` 舊快取，不干擾 `attendance/sw.js`） |
 | `icon.svg` | 主看板 512×512 向量圖示（深藍底色 `#0f172a` 搭配三棟大樓與四色進度色塊） |
 | `icon-report.svg` | 工班回報頁 512×512 向量圖示（醒目橘色漸層底色 `#f97316 → #c2410c` 搭配進度記事板） |
 | `icon-attendance.svg` | 出工薪資頁 512×512 向量圖示（深藍綠漸層底色 `#0f172a → #064e3b` 搭配出勤日曆勾選圖示） |

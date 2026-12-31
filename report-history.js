@@ -500,8 +500,17 @@
       siteSearchTerm: '',
       quickRange: 'all',    // 'all' | 'month' | 'week' | 'custom'
       specificDate: '',     // YYYY-MM-DD
-      renderedCards: []     // 供按需「📥 下載圖卡」點擊對應
+      renderedCards: [],    // 供按需「📥 下載圖卡」點擊對應
+      attendanceByDate: {}  // YYYY-MM-DD -> 出工紀錄摘要字串
     };
+
+    function resolveCardAttendanceText(card) {
+      if (!card) return '';
+      if (card.attendanceText) return String(card.attendanceText).trim();
+      const map = state.attendanceByDate || {};
+      if (card.dateIso && map[card.dateIso]) return String(map[card.dateIso]).trim();
+      return '';
+    }
 
     let fetchSeq = 0;
     let docListenersBound = false;
@@ -787,6 +796,7 @@
           siteHeaderText: isMiscCard ? '#5b21b6' : '#065f46',
           workDate: workDateLabel,
           reporter: card.reporter,
+          attendanceText: resolveCardAttendanceText(card),
           footerText: `回報時間：${footerTime}　｜　工地立面進度看板`,
           blocks,
           sitesLookup
@@ -848,6 +858,9 @@
         if (mySeq !== fetchSeq) return null; // 已有更新的請求取代
 
         const rawList = json.reports || json.records || json.items || json.data || [];
+        if (json.attendanceByDate && typeof json.attendanceByDate === 'object') {
+          Object.assign(state.attendanceByDate, json.attendanceByDate);
+        }
         const rows = normalizeRawRows(rawList);
         const hasMore = json.hasMore === undefined
           ? (paramsObj.mode === 'recent')
@@ -1345,6 +1358,12 @@
                   ${blocksHtml}
                 </div>
 
+                ${(() => {
+                  const attText = resolveCardAttendanceText(card);
+                  if (!attText) return '';
+                  return `<div class="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 leading-relaxed">出工紀錄：${escapeHtml(attText)}</div>`;
+                })()}
+
                 <!-- 5. 底部資訊列與淺色系「📥 下載圖卡」按鈕 -->
                 <div class="mt-1.5 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#64748b] font-medium min-w-0">
@@ -1443,6 +1462,13 @@
           photoUrl: ''
         }));
         const injected = normalizeRawRows(rawList);
+        if (draftPayload.attendance && global.ReportCard && typeof global.ReportCard.formatAttendanceSummary === 'function') {
+          const attSummary = global.ReportCard.formatAttendanceSummary(draftPayload.attendance);
+          const attDateIso = String(draftPayload.attendance.dateIso || '').trim() || (injected[0]?.dateIso || '');
+          if (attSummary && attDateIso) {
+            state.attendanceByDate[attDateIso] = attSummary;
+          }
+        }
         state.optimisticRows = [...injected, ...state.optimisticRows];
         state.recentLoaded = false;
         state.allLoaded = false;

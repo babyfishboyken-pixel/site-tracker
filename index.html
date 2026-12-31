@@ -1721,12 +1721,43 @@
       return entry;
     }
 
+    let pendingAttendanceByDate = {};
+
+    function resolvePendingAttendanceText(snapshot) {
+      if (!snapshot || !pendingAttendanceByDate) return '';
+      if (snapshot.attendanceText) return String(snapshot.attendanceText).trim();
+      const rawDate = String(snapshot.workDate || '').trim();
+      const rawTs = String(snapshot.timestamp || '').trim();
+      // 1. 若為 YYYY-MM-DD 直接查找
+      const isoMatch = rawDate.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+      if (isoMatch) {
+        const key = `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+        if (pendingAttendanceByDate[key]) return pendingAttendanceByDate[key];
+      }
+      // 2. 若為 M/D 格式，結合 timestamp 年份（或今年）組成 YYYY-MM-DD 查找
+      const mdMatch = rawDate.match(/^(\d{1,2})\/(\d{1,2})$/);
+      if (mdMatch) {
+        const tsYearMatch = rawTs.match(/^(\d{4})[-/]/);
+        const yr = tsYearMatch ? tsYearMatch[1] : String(new Date().getFullYear());
+        const key = `${yr}-${mdMatch[1].padStart(2, '0')}-${mdMatch[2].padStart(2, '0')}`;
+        if (pendingAttendanceByDate[key]) return pendingAttendanceByDate[key];
+      }
+      // 3. 退回使用 timestamp 日期
+      const tsDateMatch = rawTs.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (tsDateMatch) {
+        const key = `${tsDateMatch[1]}-${tsDateMatch[2].padStart(2, '0')}-${tsDateMatch[3].padStart(2, '0')}`;
+        if (pendingAttendanceByDate[key]) return pendingAttendanceByDate[key];
+      }
+      return '';
+    }
+
     function showApprovedProgressCardModal(snapshot, effectiveRows, tasksToCreate, writtenCount) {
       try {
         const now = new Date();
         const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
         const nowStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${timeStr}`;
         const officialBlocks = ReportCard.rowsToCardBlocks(effectiveRows, sites);
+        const approvedAttendanceText = resolvePendingAttendanceText(snapshot);
         const approvedCanvas = ReportCard.renderCardCanvas({
           title: '工程進度正式核准紀錄單',
           badgeText: '已核准入表',
@@ -1735,6 +1766,7 @@
           siteHeaderText: '#065f46',
           workDate: snapshot.workDate || getTodayMD(),
           reporter: snapshot.reporter || '工班',
+          attendanceText: approvedAttendanceText,
           footerText: `核准時間：${nowStr}　｜　工地立面進度看板`,
           blocks: officialBlocks,
           sitesLookup: sites
@@ -7080,6 +7112,9 @@
         const rawText = await res.text();
         const json = JSON.parse(rawText);
         if (json.status === 'ok' && Array.isArray(json.reports)) {
+          if (json.attendanceByDate && typeof json.attendanceByDate === 'object') {
+            pendingAttendanceByDate = json.attendanceByDate;
+          }
           const allGrouped = groupPendingRows(json.reports);
           // 過濾掉仍在離線／背景佇列中的審核單，避免樂觀隱藏後又被拉回閃爍
           const { reportIds, rowNumbers } = getQueuedReportMatchSets();

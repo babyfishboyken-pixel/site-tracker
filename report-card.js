@@ -151,6 +151,40 @@
   }
 
   /**
+   * 將出工點名紀錄轉為彙整圖卡專用簡潔字串：
+   * - 全員為全天／加班 → 「全員上班」
+   * - 只要有人休息或半天 → 僅列出「XX休假、XX半天」，其餘不寫
+   * - 無出工紀錄 → 回傳空字串（圖卡隱藏該列）
+   */
+  function formatAttendanceSummary(input) {
+    if (!input) return '';
+    if (typeof input === 'string') return input.trim();
+    const list = Array.isArray(input)
+      ? input
+      : (Array.isArray(input.records) ? input.records : []);
+    if (list.length === 0) return '';
+
+    const exceptions = [];
+    let validCount = 0;
+    list.forEach(rec => {
+      if (!rec) return;
+      const name = String(rec.workerName || rec.name || '').trim();
+      if (!name) return;
+      validCount++;
+      const rawSt = String(rec.status || 'full').trim().toLowerCase();
+      if (rawSt === 'off' || rawSt === '休息' || rawSt === '休假' || rawSt === '0') {
+        exceptions.push(`${name}休假`);
+      } else if (rawSt === 'half' || rawSt === '半天' || rawSt === '0.5') {
+        exceptions.push(`${name}半天`);
+      }
+      // full / 全天 / overtime / 加班 均視為正常上班，不另外列出
+    });
+
+    if (validCount === 0) return '';
+    return exceptions.length === 0 ? '全員上班' : exceptions.join('、');
+  }
+
+  /**
    * 繪製高解析度、白底黑字、手機易讀的工程進度彙整圖卡，回傳 HTMLCanvasElement
    */
   function renderCardCanvas(payload) {
@@ -163,9 +197,13 @@
       workDate = '',
       reporter = '',
       footerText = '',
+      attendanceText = '',
+      attendance = null,
       blocks = [],
       sitesLookup = []
     } = payload || {};
+
+    const resolvedAttendanceText = String(attendanceText || '').trim() || formatAttendanceSummary(attendance);
 
     const width = 1080;
     const padX = 68;
@@ -250,6 +288,19 @@
 
         y += 18;
       });
+    }
+
+    if (resolvedAttendanceText) {
+      mCtx.font = `700 30px ${fontFamily}`;
+      const attLines = wrapText(mCtx, `出工紀錄：${resolvedAttendanceText}`, contentWidth - 40);
+      const boxH = attLines.length * 42 + 28;
+      drawOps.push({
+        type: 'attendance',
+        y: y + 4,
+        boxH,
+        lines: attLines
+      });
+      y += boxH + 26;
     }
 
     const now = new Date();
@@ -372,6 +423,21 @@
         ctx.lineTo(width - padX, curY - 12);
         ctx.stroke();
         ctx.setLineDash([]);
+      } else if (op.type === 'attendance') {
+        ctx.fillStyle = '#f8fafc';
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2;
+        drawRoundedRect(ctx, padX, op.y, contentWidth, op.boxH, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#1e293b';
+        ctx.font = `700 30px ${fontFamily}`;
+        let attY = op.y + 42;
+        op.lines.forEach(line => {
+          ctx.fillText(line, padX + 20, attY);
+          attY += 42;
+        });
       } else if (op.type === 'footer') {
         ctx.strokeStyle = '#cbd5e1';
         ctx.lineWidth = 2;
@@ -493,6 +559,7 @@
 
   global.ReportCard = {
     formatCompactFloors,
+    formatAttendanceSummary,
     rowsToCardBlocks,
     renderCardCanvas,
     renderCardDataUrl,

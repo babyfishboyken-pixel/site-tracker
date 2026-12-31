@@ -1787,6 +1787,8 @@
     }
 
     function showPreviewCardModalForDraft(draft) {
+      const previewAttendancePayload = buildAttendancePayload(draft.preparedBlocks.map(b => b.siteName));
+      const previewAttendanceText = ReportCard.formatAttendanceSummary(previewAttendancePayload);
       const previewCanvas = ReportCard.renderCardCanvas({
         title: '工程施工進度回報單',
         badgeText: '送出前預覽',
@@ -1795,6 +1797,7 @@
         siteHeaderText: '#9a3412',
         workDate: draft.workDateMD,
         reporter: draft.reporter,
+        attendanceText: previewAttendanceText,
         blocks: draft.preparedBlocks,
         sitesLookup: availableSites
       });
@@ -2307,6 +2310,9 @@
       clearPendingReportDraft();
 
       // 產生正式已送出版本的高解析彙整圖卡
+      const finalAttendanceText = ReportCard.formatAttendanceSummary(
+        draftPayload.attendance || buildAttendancePayload(submittedBlocks.map(b => b.siteName))
+      );
       const finalCanvas = ReportCard.renderCardCanvas({
         title: isMiscLog ? '零星工作紀錄單' : '工程施工進度回報單',
         badgeText: isMiscLog ? '免追蹤・待歸檔' : '已送出待審核',
@@ -2315,6 +2321,7 @@
         siteHeaderText: isMiscLog ? '#5b21b6' : '#9a3412',
         workDate,
         reporter,
+        attendanceText: finalAttendanceText,
         blocks: submittedBlocks,
         sitesLookup: availableSites
       });
