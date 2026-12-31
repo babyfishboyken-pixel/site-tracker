@@ -126,6 +126,8 @@
         </div>
       </section>
 
+      <!-- 今日出工點名插槽（與「📌 零星紀錄」分頁共用同一元件，切換分頁即時同步狀態） -->
+      <div id="writeAttendanceSlot">
       <!-- 今日出工點名（位於基本回報資訊與第 1 筆之間：加班 / 全天 / 半天 / 休息） -->
       <section id="dailyAttendanceSection" class="rounded-2xl bg-slate-900 border border-emerald-500/35 p-4 shadow-lg space-y-3">
         <div class="flex items-center justify-between gap-2">
@@ -183,6 +185,7 @@
           </div>
         </div>
       </section>
+      </div>
 
       <!-- 可重複延伸的回報明細區塊容器 -->
       <div id="blocksContainer" class="space-y-4">
@@ -281,6 +284,9 @@
           </div>
         </div>
       </section>
+
+      <!-- 今日出工點名插槽（切換至零星紀錄分頁時自動移入此處，狀態與填寫回報頁完全連動） -->
+      <div id="miscAttendanceSlot"></div>
 
       <!-- 可多筆新增之零星紀錄卡片容器 -->
       <div id="miscEntriesContainer" class="space-y-4">
@@ -2137,12 +2143,14 @@
         miscSubmissionId = generateSubmissionId();
       }
 
+      const attendancePayload = buildAttendancePayload(preparedBlocks.map(b => b.siteName), workDateIso, reporter);
       const draftPayload = {
         submissionId: miscSubmissionId,
         isMiscLog: true,
         reporter,
         workDate: workDateMD,
         blocks: preparedBlocks,
+        attendance: attendancePayload,
         savedAt: new Date().toISOString()
       };
 
@@ -2206,8 +2214,19 @@
       return workerHistoryController;
     }
 
+    function mountAttendanceSectionToTab(tab) {
+      const attSection = document.getElementById('dailyAttendanceSection');
+      const targetSlot = document.getElementById(tab === 'misc' ? 'miscAttendanceSlot' : 'writeAttendanceSlot');
+      if (attSection && targetSlot && attSection.parentNode !== targetSlot) {
+        targetSlot.appendChild(attSection);
+      }
+    }
+
     function switchWorkerTab(tab) {
       workerActiveTab = (tab === 'history' || tab === 'misc') ? tab : 'write';
+      if (workerActiveTab === 'misc' || workerActiveTab === 'write') {
+        mountAttendanceSectionToTab(workerActiveTab);
+      }
       const btnWrite = document.getElementById('tabBtnWriteReport');
       const btnMisc = document.getElementById('tabBtnMiscLog');
       const btnHistory = document.getElementById('tabBtnHistoryReport');
@@ -3131,13 +3150,22 @@
       }).join('');
     }
 
-    function buildAttendancePayload(siteNamesOverride) {
+    function buildAttendancePayload(siteNamesOverride, dateOverride, reporterOverride) {
       if (attendanceRosterNames.length === 0) return null;
-      const dateIso = document.getElementById('workDateInput')?.value || getTodayISO();
-      const reporter = (document.getElementById('reporterInput')?.value || '').trim();
+      const isMiscTab = workerActiveTab === 'misc';
+      const dateIso = dateOverride
+        || (isMiscTab ? document.getElementById('miscWorkDateInput')?.value : document.getElementById('workDateInput')?.value)
+        || getTodayISO();
+      const reporter = (reporterOverride !== undefined
+        ? String(reporterOverride)
+        : (isMiscTab ? (document.getElementById('miscReporterInput')?.value || '') : (document.getElementById('reporterInput')?.value || ''))
+      ).trim();
+      const fallbackSites = isMiscTab
+        ? (miscEntries || []).map(e => e.siteName).filter(Boolean)
+        : (blocks || []).map(b => b.siteName).filter(Boolean);
       const siteNames = Array.isArray(siteNamesOverride) && siteNamesOverride.length > 0
         ? [...new Set(siteNamesOverride.filter(Boolean))]
-        : [...new Set((blocks || []).map(b => b.siteName).filter(Boolean))];
+        : [...new Set(fallbackSites)];
 
       const records = attendanceRosterNames.map(name => {
         const rec = attendanceStateMap[name] || { status: 'full', note: '' };
